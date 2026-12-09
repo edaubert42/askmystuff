@@ -1,0 +1,44 @@
+# Merges an agent PR once CI and the reviewer agree, then starts the coder on the issues it
+# unblocked (docs/adr/0001-auto-merge.md). A merge made with GITHUB_TOKEN fires no workflow,
+# so agent-unblock.yml would not run: this job does its work.
+# A PR that changes .github/ waits for the owner (tools/merge_ready.py).
+name: Agent merge
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only, never the PR's
+    workflows: [CI, Agent reviewer, PR description]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && startsWith(github.event.workflow_run.head_branch, 'agent/')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    concurrency:
+      group: agent-merge-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # gh workflow run, to start the coder
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Merge when ready, then start the issues it unblocked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          for issue in $(python3 tools/merge_ready.py "$BRANCH"); do
+            for next in $(python3 tools/blockers.py unblocked "$issue"); do
+              gh workflow run agent-coder.yml -f issue="$next"
+            done
+          done
