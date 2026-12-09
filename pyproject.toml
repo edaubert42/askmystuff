@@ -5,7 +5,9 @@ description = "Ask your devices' manuals, and measure whether RAG still beats th
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.2",
+]
 
 [dependency-groups]
 dev = [
