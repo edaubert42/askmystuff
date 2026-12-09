@@ -41,7 +41,8 @@ def why_not(pr: dict[str, Any], comments: list[dict[str, Any]]) -> str | None:
         c.get("name") or c.get("context"): c.get("conclusion") or c.get("state")
         for c in pr["statusCheckRollup"]
     }
-    waiting = sorted(n for n in REQUIRED | checks.keys() if checks.get(n) not in PASSED)
+    # Only the required ones: a skipped or queued fixer job also shows on the PR.
+    waiting = sorted(n for n in REQUIRED if checks.get(n) not in PASSED)
     if waiting:
         return f"checks not green yet: {', '.join(waiting)}"
     verdicts = [

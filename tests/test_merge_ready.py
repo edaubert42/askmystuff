@@ -119,6 +119,15 @@ def test_no_merge_until_every_required_check_is_green(rollup: list[dict[str, Any
     assert "checks" in err or "review" in err
 
 
+def test_a_queued_job_outside_the_required_checks_does_not_hold_the_merge(capsys: Cap):
+    rollup = _pr()["statusCheckRollup"] + [
+        {"name": "on-mention", "status": "QUEUED", "conclusion": None}
+    ]
+    gh = FakeGh(_pr(statusCheckRollup=rollup), [_verdict("ready to merge")])
+    _run(gh, capsys)
+    assert gh.merged()
+
+
 def test_no_open_pr_does_nothing(capsys: Cap):
     gh = FakeGh({}, [])
     assert _run(gh, capsys)[0] == ""
