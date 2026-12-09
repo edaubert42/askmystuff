@@ -37,7 +37,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pyright]
 include = ["src", "tests", "tools"]
-extraPaths = ["src", "tools"]
+extraPaths = ["tools", "src"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 venvPath = "."

@@ -29,7 +29,7 @@ The repository holds the manuals' links (`data/manuals.yaml`) and a download scr
 ## Architecture
 
 ```
-  frontend (Vite, React, TS)     backend (FastAPI)              data
+  page (HTML, served by API)     backend (FastAPI)              data
  ┌─────────────────────────┐   ┌──────────────────────────┐   ┌───────────────────┐
  │ devices, question,      │──▶│ POST /ask                │──▶│ Postgres+pgvector │
  │ answer with page link   │◀──│ 1. filter by device      │◀──│ devices           │
@@ -45,7 +45,8 @@ The repository holds the manuals' links (`data/manuals.yaml`) and a download scr
 - **Ingestion**: PyMuPDF text per page, language detected per page, French pages kept. One chunk per page (a long page is split and keeps its number), section title prepended when found.
 - **Retrieval**: pgvector similarity + Postgres full-text search (`french` config, needed for error codes such as `E21`), fused with reciprocal rank fusion, filtered by device, top 5.
 - **Models**: one interface, `llm.complete()`, with two backends: the Claude CLI (development, CI evaluation) and the Gemini API (public demo, reference benchmark run). Embeddings come from Google's multilingual embedding model.
-- **Storage**: Postgres + pgvector in Docker locally and in CI; Supabase hosts the demo database. Same SQL everywhere.
+- **Storage**: Postgres + pgvector in Docker locally and in CI; Railway hosts the demo database (pgvector). Same SQL everywhere.
+- **Tracing**: one Langfuse trace per question, one span per stage (embed, search, model), with tokens and cost; off when its keys are not set.
 
 ## Evaluation
 
@@ -60,12 +61,21 @@ The repository holds the manuals' links (`data/manuals.yaml`) and a download scr
 
 - Fixed devices, `rag` mode only; `full` is shown through its measured results.
 - Rate limit per visitor (10 questions per hour), token cap per answer, budget alerts.
-- Deployed on Azure Container Apps on each merge to `main`, with a smoke test and rollback.
+- One HTML page served by FastAPI (no frontend build): device picker, question, answer with page links, timings and cost.
+- Deployed on Railway from `main` (Dockerfile), with a health check.
 
 ## How it is built
 
 Coding agents build askmystuff from GitHub issues: each issue has acceptance criteria, an agent writes tests then code and opens a pull request, a reviewer agent reviews it, and CI, including the evaluation, decides what can merge.
 
-## Out of scope for v1
+## Agent
 
-Books, adding devices from the public demo, live `full` mode, an agent mode (LangGraph), an MCP server.
+- A tool loop written without a framework: the model calls `list_devices` and `search_manual(device, query)` until it answers, with a turn cap. Same citations and refusal rules as `ask`.
+- Memory: the devices the user said they own, kept in the database and given to the agent.
+- An MCP server exposes `list_devices` and `search_manual`.
+- 5 prompt-injection tests: instructions hidden in a question or in a manual's text do not change what the agent does.
+- Trajectory evaluation: on reference questions, the agent calls the right tool with the right device.
+
+## Out of scope
+
+Books, adding devices from the public demo, live `full` mode in the demo, a React frontend, LangChain or LangGraph, Azure.

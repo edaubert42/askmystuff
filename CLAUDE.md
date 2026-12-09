@@ -25,7 +25,7 @@ The gates are the steps of `.github/workflows/ci.yml` and, for `frontend/`, of `
 
 ## Agents that build askmystuff
 
-Agents in `.github/workflows/agent-*.yml` build askmystuff from GitHub issues: the coder builds an issue labeled `ready-for-agent` once every issue in its `Blocked by` is closed; when the coder stops with questions, the answerer answers what the sources settle and starts it again (the owner's reply to the rest starts it too); the reviewer reviews each PR; the fixer answers the owner's `@claude`, repairs red CI on `agent/*` branches, and applies the reviewer's `changes needed`. After each merged PR, the learner may propose a rule or a check as an issue labeled `lesson`; the owner accepts it by labeling it `ready-for-agent`. After a second failed review the PR becomes `hard` and Opus takes over; after a third, the agents stop and hand over to the owner. Agents push branches and open PRs; only the owner merges.
+Agents in `.github/workflows/agent-*.yml` build askmystuff from GitHub issues: the coder builds an issue labeled `ready-for-agent` once every issue in its `Blocked by` is closed; when the coder stops with questions, the answerer answers what the sources settle and starts it again (the owner's reply to the rest starts it too); the reviewer reviews each PR; the fixer answers the owner's `@claude`, repairs red CI on `agent/*` branches, and applies the reviewer's `changes needed`. After each PR the owner merges (not auto-merges), the learner may propose a rule or a check as an issue labeled `lesson`; the owner accepts it by labeling it `ready-for-agent`. After a second failed review the PR becomes `hard` and Opus takes over; after a third, the agents stop and hand over to the owner. Agents push branches and open PRs; `agent-merge.yml` merges an agent PR once its checks are green and the reviewer says `ready to merge`, unless it changes `.github/` (docs/adr/0001-auto-merge.md).
 
 How agents work on a PR:
 
@@ -50,4 +50,4 @@ An issue is `hard` when any of these holds; otherwise it is normal:
 | Fixer (review) | 1st failed review: Sonnet 5.5, high | 2nd: Opus 5.5, high, and the PR becomes `hard` |
 | Learner (each merged PR) | Sonnet 5.5, effort high | Sonnet 5.5, effort high |
 
-`gh pr edit` may fail on this repository; edit a PR's title or description with `python3 tools/edit_pr.py <n> --title <title> --body-file <file>`. Agents never close or merge a PR: say what blocks you in a PR comment instead.
+`gh pr edit` may fail on this repository; edit a PR's title or description with `python3 tools/edit_pr.py <n> --title <title> --body-file <file>`. Agents (models) never close or merge a PR themselves: say what blocks you in a PR comment instead.
