@@ -75,7 +75,7 @@ flowchart LR
 
 - [x] One model interface, `llm.complete()`, with the Claude CLI and the Gemini API behind it, and the cost of each call
 - [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
-- [x] Tests run against a real Postgres with pgvector, locally and in CI
+- [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI. No test uses it yet
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
 - [ ] Ingestion and hybrid search
 - [ ] `POST /ask` and the demo page
@@ -84,17 +84,16 @@ flowchart LR
 
 ## Run what exists
 
-Needs Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker.
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/edaubert42/askmystuff.git && cd askmystuff
 uv sync
 uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
-docker compose up -d db              # Postgres with pgvector
 uv run pytest
 ```
 
-`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. The tests need no database today; `docker compose up -d db` starts the Postgres with pgvector that ingestion and search will use. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
 
 ## How it is built
 
