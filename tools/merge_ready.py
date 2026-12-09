@@ -1,0 +1,85 @@
+"""Merge an agent PR on its own once CI and the reviewer agree (docs/adr/0001-auto-merge.md).
+
+An agent PR (`agent/*` branch) merges when every required check passed on its last commit,
+the reviewer's latest verdict came after that commit and says `ready to merge`, and it changes
+nothing under `.github/`: a PR that touches the workflows waits for the owner.
+After the merge it closes the issues the PR names and prints them, one per line.
+
+Usage: python3 tools/merge_ready.py BRANCH   (why it does not merge goes to stderr)
+"""
+
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from typing import Any
+
+Run = Callable[..., subprocess.CompletedProcess[str]]
+
+REQUIRED = {"checks", "size", "secrets", "description", "review"}
+PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+REVIEWER = "claude[bot]"  # REST login: a user named `claude` cannot pass for the app
+_CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)", re.IGNORECASE)
+
+
+def _gh(run: Run, *args: str) -> str:
+    done = run(["gh", *args], capture_output=True, text=True)
+    done.check_returncode()
+    return done.stdout
+
+
+def why_not(pr: dict[str, Any], comments: list[dict[str, Any]]) -> str | None:
+    """None when the PR may merge, else the reason it waits."""
+    if pr["state"] != "OPEN" or pr["isDraft"]:
+        return "not an open, ready PR"
+    if not pr["headRefName"].startswith("agent/"):
+        return "not an agent branch: the owner merges"
+    if any(f["path"].startswith(".github/") for f in pr["files"]):
+        return "it changes .github/: the owner merges"
+    checks = {
+        c.get("name") or c.get("context"): c.get("conclusion") or c.get("state")
+        for c in pr["statusCheckRollup"]
+    }
+    waiting = sorted(n for n in REQUIRED | checks.keys() if checks.get(n) not in PASSED)
+    if waiting:
+        return f"checks not green yet: {', '.join(waiting)}"
+    verdicts = [
+        c for c in comments if c["user"]["login"] == REVIEWER and c["body"].startswith("Verdict:")
+    ]
+    if not verdicts or verdicts[-1]["created_at"] < pr["commits"][-1]["committedDate"]:
+        return "no review of the last commit yet"
+    if not verdicts[-1]["body"].startswith("Verdict: ready to merge"):
+        return "the reviewer asks for changes"
+    return None
+
+
+def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
+    branch = (argv if argv is not None else sys.argv[1:])[0]
+    found = json.loads(
+        _gh(run, "pr", "list", "--head", branch, "--state", "open", "--json", "number")
+    )
+    if not found:
+        print(f"{branch}: no open PR", file=sys.stderr)
+        return 0
+    number = str(found[0]["number"])
+    fields = "number,state,isDraft,headRefName,headRefOid,body,files,commits,statusCheckRollup"
+    pr = json.loads(_gh(run, "pr", "view", number, "--json", fields))
+    path = f"repos/{{owner}}/{{repo}}/issues/{number}/comments?per_page=100"
+    lines = _gh(run, "api", "--paginate", "--jq", ".[]", path).splitlines()
+    reason = why_not(pr, [json.loads(line) for line in lines])
+    if reason:
+        print(f"PR #{number} not merged: {reason}", file=sys.stderr)
+        return 0
+    _gh(run, "pr", "merge", number, "--squash", "--match-head-commit", pr["headRefOid"])
+    # A merge made with GITHUB_TOKEN fires no workflow: close the issues here, for the next step.
+    for issue in dict.fromkeys(_CLOSES.findall(pr["body"] or "")):
+        run(
+            ["gh", "issue", "close", issue, "--reason", "completed"], capture_output=True, text=True
+        )
+        print(issue)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,135 @@
+"""An agent PR merges on its own once CI and the reviewer agree, then closes its issues.
+
+GitHub is faked through `gh` (the network); the workflow is read at the path GitHub runs.
+"""
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from merge_ready import main
+
+WORKFLOW = Path(__file__).parents[1] / ".github/workflows/agent-merge.yml"
+BRANCH = "agent/issue-4-ingest"
+Cap = pytest.CaptureFixture[str]
+GREEN = ["checks", "size", "secrets", "description", "review"]
+
+
+def _pr(**change: Any) -> dict[str, Any]:
+    pr: dict[str, Any] = {
+        "number": 21,
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefName": BRANCH,
+        "headRefOid": "abc123",
+        "body": "Closes #4\n\n## What\n\nIngest.",
+        "files": [{"path": "src/askmystuff/ingest.py"}],
+        "commits": [{"committedDate": "2026-12-09T10:00:00Z"}],
+        "statusCheckRollup": [
+            {"name": n, "status": "COMPLETED", "conclusion": "SUCCESS"} for n in GREEN
+        ],
+    }
+    return pr | change
+
+
+def _verdict(text: str, at: str = "2026-12-09T10:05:00Z", login: str = "claude[bot]"):
+    return {"user": {"login": login}, "created_at": at, "body": f"Verdict: {text}\n- line"}
+
+
+class FakeGh:
+    def __init__(self, pr: dict[str, Any], comments: list[dict[str, Any]]):
+        self.pr, self.comments, self.calls = pr, comments, list[list[str]]()
+
+    def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        self.calls.append(cmd)
+        if cmd[1:3] == ["pr", "list"]:
+            out = json.dumps([{"number": self.pr["number"]}] if self.pr else [])
+        elif cmd[1:3] == ["pr", "view"]:
+            out = json.dumps(self.pr)
+        elif cmd[1] == "api":
+            out = "\n".join(json.dumps(c) for c in self.comments)
+        else:
+            out = ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    def merged(self) -> bool:
+        return any(c[1:3] == ["pr", "merge"] for c in self.calls)
+
+
+def _run(gh: FakeGh, capsys: pytest.CaptureFixture[str]) -> tuple[str, str]:
+    assert main([BRANCH], run=gh) == 0
+    out = capsys.readouterr()
+    return out.out, out.err
+
+
+def test_green_checks_and_ready_verdict_merge_and_close_the_issue(capsys: Cap):
+    gh = FakeGh(
+        _pr(), [_verdict("changes needed", "2026-12-09T09:00:00Z"), _verdict("ready to merge")]
+    )
+    out, _ = _run(gh, capsys)
+    merge = next(c for c in gh.calls if c[1:3] == ["pr", "merge"])
+    assert "--squash" in merge and "abc123" in merge  # only the commit that was checked
+    assert ["gh", "issue", "close", "4", "--reason", "completed"] in gh.calls
+    assert out.split() == ["4"]
+
+
+@pytest.mark.parametrize(
+    ("pr", "comments", "why"),
+    [
+        (
+            _pr(files=[{"path": ".github/workflows/ci.yml"}]),
+            [_verdict("ready to merge")],
+            ".github/",
+        ),
+        (_pr(headRefName="docs/ui"), [_verdict("ready to merge")], "agent branch"),
+        (_pr(isDraft=True), [_verdict("ready to merge")], "open"),
+        (_pr(), [_verdict("changes needed")], "changes"),
+        (_pr(), [_verdict("ready to merge", "2026-12-09T09:59:00Z")], "last commit"),
+        (_pr(), [_verdict("ready to merge", login="claude")], "last commit"),  # not the bot
+        (_pr(), [], "last commit"),
+    ],
+)
+def test_no_merge_without_agreement_or_when_workflows_change(
+    pr: dict[str, Any], comments: list[dict[str, Any]], why: str, capsys: Cap
+):
+    gh = FakeGh(pr, comments)
+    out, err = _run(gh, capsys)
+    assert not gh.merged() and out == ""
+    assert why in err
+
+
+@pytest.mark.parametrize(
+    "rollup",
+    [
+        [{"name": n, "status": "COMPLETED", "conclusion": "SUCCESS"} for n in GREEN[:-1]],
+        [{"name": n, "status": "COMPLETED", "conclusion": "SUCCESS"} for n in GREEN[1:]]
+        + [{"name": "checks", "status": "COMPLETED", "conclusion": "FAILURE"}],
+        [{"name": n, "status": "COMPLETED", "conclusion": "SUCCESS"} for n in GREEN[1:]]
+        + [{"name": "checks", "status": "IN_PROGRESS", "conclusion": None}],
+    ],
+    ids=["review-missing", "ci-red", "ci-running"],
+)
+def test_no_merge_until_every_required_check_is_green(rollup: list[dict[str, Any]], capsys: Cap):
+    gh = FakeGh(_pr(statusCheckRollup=rollup), [_verdict("ready to merge")])
+    _, err = _run(gh, capsys)
+    assert not gh.merged()
+    assert "checks" in err or "review" in err
+
+
+def test_no_open_pr_does_nothing(capsys: Cap):
+    gh = FakeGh({}, [])
+    assert _run(gh, capsys)[0] == ""
+    assert not gh.merged()
+
+
+def test_workflow_runs_after_ci_and_review_and_starts_the_unblocked_issues():
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    runs = workflow[True]["workflow_run"]  # PyYAML reads the key `on` as True
+    assert {"CI", "Agent reviewer", "PR description"} <= set(runs["workflows"])
+    script = WORKFLOW.read_text()
+    assert "tools/merge_ready.py" in script and "tools/blockers.py unblocked" in script
+    assert "persist-credentials: false" in script
+    assert "ref:" not in script  # main's code, never the PR's
