@@ -3,6 +3,122 @@
 Ask a question about one of your devices, get an answer that cites the manual and the page.
 
 askmystuff also measures one question: **does a device manual still need RAG when the whole manual fits in the prompt?**
-Results (correctness, latency, cost) will be published here.
 
-Work in progress. Design: [docs/DESIGN.md](docs/DESIGN.md).
+Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
+
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Status](#status) · [Run what exists](#run-what-exists) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+
+## Why
+
+Context windows now hold a whole user manual. For a question about one device, retrieval may be an extra system to build, tune and debug for no gain. It may also still win on cost, on latency, or on a 300-page manual. askmystuff measures it: the same questions, the same manuals, the same model, two ways to build the prompt.
+
+## The comparison
+
+| Mode | What goes into the prompt |
+|---|---|
+| `rag` | The 5 best chunks of the selected device's manual (hybrid search) |
+| `full` | The whole manual of the selected device, no retrieval |
+
+Both modes must answer only from the manual, cite `[manual, page]`, and say "not found in the manual" otherwise.
+
+## The devices
+
+Eight real devices, each with the French PDF manual of its manufacturer. The repository holds the links (`data/manuals.yaml`) and a download script, never the PDFs.
+
+| Device | Model | Why it is in the set |
+|---|---|---|
+| Phone | Samsung Galaxy S25 | |
+| Laptop | Lenovo ThinkPad P1 Gen 7 | |
+| TV | Philips Ambilight TV 8501 | close pair with the soundbar: same brand, HDMI eARC, remote |
+| Soundbar | Philips TAB5201 | |
+| Bluetooth speaker | Bose SoundLink Micro | close pair with the headphones: same brand, same app |
+| Bluetooth headphones | Bose QuietComfort Ultra | |
+| Printer | Epson EcoTank ET-2830 | |
+| Car | Dacia Duster 2024 | over 300 pages: where `full` gets expensive or overflows |
+
+The two close pairs test that retrieval stays within the selected device.
+
+## How it will be measured
+
+- **40 reference questions**, 5 per device: an answer on one page, an answer across two pages, no answer in the manual (the model must refuse), and cross-device traps. Each question comes with an exact quote from the expected page, and a script rejects it when the quote is not on that page. A human checks a random sample of 10.
+- **Metrics**: recall@5 (the expected page is among the retrieved chunks), correctness and faithfulness of the answer, correct refusals, median latency and median cost per answer.
+- **The judge** of correctness and faithfulness is a model from another family than the one that answers, and 10 of its verdicts are checked by hand.
+- **In CI**: a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
+- **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and here.
+- With 40 questions, a difference of 1 or 2 points is noise, and the results will say so.
+
+## Architecture
+
+This is the design. [Status](#status) says which parts exist.
+
+```mermaid
+flowchart LR
+    P["Page<br/>device, question, answer with page links"] --> A["POST /ask<br/>FastAPI"]
+    A --> F["1. Filter by device"]
+    F --> H["2. Hybrid search<br/>pgvector + full-text, RRF"]
+    H --> L["3. llm.complete()<br/>answer with citations"]
+    H <--> D[("Postgres + pgvector<br/>devices, documents, chunks")]
+    L --> T["Langfuse<br/>one trace per question"]
+    M["fetch manuals"] --> I["ingest"] --> D
+    D --> E["eval<br/>40 questions, both modes"]
+```
+
+- **Ingestion**: PyMuPDF text per page, language detected per page, French pages kept. One chunk per page (a long page is split and keeps its number), with the section title in front when one is found.
+- **Retrieval**: pgvector similarity and Postgres full-text search with the `french` configuration, fused with reciprocal rank fusion, filtered by device, top 5. Full-text search is there for exact strings such as the error code `E21`.
+- **Models**: one interface, `llm.complete()`, with two backends chosen by `ASKMYSTUFF_LLM`: the Claude CLI (development and CI) and the Gemini API (public demo and reference run). No other module calls a provider SDK. Embeddings come from Google's multilingual embedding model.
+- **Storage**: Postgres with pgvector, in Docker locally and in CI, on Railway for the demo. Same SQL everywhere.
+- **Tracing**: one Langfuse trace per question, one span per stage (embed, search, model), with tokens and cost.
+- **Demo**: fixed devices, `rag` mode only, `full` shown through its measured results. One HTML page served by FastAPI, 10 questions per hour per visitor, a token cap per answer.
+- **Agent**, after the comparison: a tool loop written without a framework, where the model calls `list_devices` and `search_manual(device, query)` until it answers. The same two tools are exposed by an MCP server. Five prompt-injection tests check that instructions hidden in a question or in a manual's text change nothing.
+
+## Status
+
+- [x] One model interface, `llm.complete()`, with the Claude CLI and the Gemini API behind it, and the cost of each call
+- [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
+- [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI. No test uses it yet
+- [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
+- [ ] Ingestion and hybrid search
+- [ ] `POST /ask` and the demo page
+- [ ] The 40 questions and the reference run of both modes
+- [ ] The agent and the MCP server
+
+## Run what exists
+
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/edaubert42/askmystuff.git && cd askmystuff
+uv sync
+uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
+uv run pytest
+```
+
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. The tests need no database today; `docker compose up -d db` starts the Postgres with pgvector that ingestion and search will use. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+
+## How it is built
+
+Coding agents build askmystuff from GitHub issues, in GitHub Actions (`.github/workflows/agent-*.yml`). I write the issues, with acceptance criteria, and the design.
+
+| Agent | What it does |
+|---|---|
+| Coder | builds an issue: one test per acceptance criterion, written first and seen failing, then the code, then a pull request |
+| Answerer | answers the coder's questions when the sources settle them, and starts it again |
+| Reviewer | reviews each pull request with a fresh context, and reports only what blocks a merge |
+| Fixer | repairs red CI and applies the reviewer's findings |
+| Learner | after a merge, may propose a new rule or check as an issue |
+
+Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
+
+An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, pytest against a real database, a secret scan, and checks on the size and the description of the pull request (about 400 lines and 150 words at most).
+
+Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
+
+## Out of scope
+
+Books, adding devices from the public demo, a live `full` mode in the demo, a React frontend, LangChain or LangGraph.
+
+**Read more:** [the design](docs/DESIGN.md) · [design decisions](docs/adr/).
+
+## License
+
+[MIT](LICENSE)
