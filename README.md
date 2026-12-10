@@ -78,7 +78,7 @@ The stages of `src/askmystuff/`. A stage with more than one file is a folder; ne
 ```text
 src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
-├── db/          Postgres connection, migrations, the devices, documents, chunks schema
+├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database

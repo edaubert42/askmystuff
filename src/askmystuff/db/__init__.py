@@ -2,16 +2,18 @@
 
 `migrate()` applies the plain SQL files of `migrations/` in name order, in one transaction, and
 records each one in `schema_migrations`; a file already recorded is never run again. The command
-line is `uv run python -m askmystuff.db migrate`.
+line is `uv run python -m askmystuff.db migrate`. `devices()` is the one list of devices every
+stage reads.
 """
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import LiteralString, cast
 
 import psycopg
 
-__all__ = ["MIGRATIONS", "DatabaseError", "connect", "migrate"]
+__all__ = ["MIGRATIONS", "DatabaseError", "Device", "connect", "devices", "migrate"]
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -28,6 +30,22 @@ def connect() -> psycopg.Connection:
     if not url:
         raise DatabaseError("DATABASE_URL is not set (see .env.example)")
     return psycopg.connect(url)
+
+
+@dataclass(frozen=True)
+class Device:
+    slug: str
+    kind: str
+    brand: str
+    model: str
+    label: str
+
+
+def devices() -> list[Device]:
+    """Every device, ordered by slug."""
+    with connect() as conn:
+        rows = conn.execute("SELECT slug, kind, brand, model, label FROM devices ORDER BY slug")
+        return [Device(*row) for row in rows]
 
 
 def migrate(conn: psycopg.Connection, directory: Path = MIGRATIONS) -> list[str]:
