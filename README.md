@@ -81,7 +81,7 @@ src/askmystuff/
 ├── db/          Postgres connection, migrations, the devices, documents, chunks schema
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   planned: one Langfuse trace per question, one span per stage
-├── ingest/      planned: PDF pages to chunks and embeddings in the database
+├── ingest/      PDF pages to chunks and embeddings in the database: French pages, one chunk each
 ├── retrieval/   planned: hybrid search, pgvector and full-text fused with RRF, by device
 ├── ask/         planned: the rag and full modes, the prompt, the answer with citations
 ├── agent/       planned: the tool loop over list_devices and search_manual
@@ -108,7 +108,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
 - [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI, with the devices, documents and chunks schema and its migrations
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
-- [ ] Ingestion and hybrid search
+- [x] Ingestion: each manual becomes one chunk per French page, with its section and its embedding
+- [ ] Hybrid search
 - [ ] `POST /ask` and the demo page
 - [ ] The 40 questions and the reference run of both modes
 - [ ] The agent and the MCP server
@@ -123,10 +124,11 @@ uv sync
 uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
 docker compose up -d --wait db       # the Postgres with pgvector; export DATABASE_URL from .env.example
 uv run python -m askmystuff.db migrate
+uv run python -m askmystuff.ingest   # chunks and embeds the manuals (needs GOOGLE_API_KEY)
 uv run pytest
 ```
 
-`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `ingest [slug ...]` replaces the chunks of the manuals it is given (all by default), each in one transaction. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
 
 ## How it is built
 
