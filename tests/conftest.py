@@ -1,4 +1,7 @@
-"""Fixtures shared by the tests that need a real Postgres: a fresh empty database per test."""
+"""Fixtures shared by the tests that need a real Postgres: a fresh empty database per test.
+
+A test marked `live` calls the real model: it is skipped unless `ASKMYSTUFF_LIVE=1`.
+"""
 
 import os
 import uuid
@@ -10,6 +13,15 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from askmystuff import db
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if os.environ.get("ASKMYSTUFF_LIVE") == "1":
+        return
+    skip = pytest.mark.skip(reason="calls the real model: set ASKMYSTUFF_LIVE=1 to run it")
+    for item in items:
+        if item.get_closest_marker("live"):
+            item.add_marker(skip)
 
 
 @pytest.fixture
