@@ -5,7 +5,8 @@ backends work. After `MAX_TOOL_CALLS` calls the model gets one last turn without
 with what it has, and a reply that still calls a tool counts as a refusal. A call the model got
 wrong goes back to it as an error and counts as a call. Citations and refusals follow `ask`: a
 cited page that no search returned is dropped from `AgentAnswer.citations` and logged.
-The command line is `uv run python -m askmystuff.agent "question"`.
+The command line is `uv run python -m askmystuff.agent "question" [--user ID]`; with a user, the
+agent remembers the devices that user owns across runs (`tools.py`).
 """
 
 import logging
@@ -40,8 +41,13 @@ class AgentAnswer:
 
 
 def run_agent(question: str, user: str | None = None) -> AgentAnswer:
-    """Answer the question from the manuals. `user` is reserved for memory, not used yet."""
-    system = prompt.SYSTEM.format(max_calls=MAX_TOOL_CALLS)
+    """Answer the question from the manuals.
+
+    With a `user`, the devices that user owns are in the system prompt, and the model may
+    `remember_device` and `my_devices`; without one, it has no memory.
+    """
+    owned = None if user is None else [d.slug for d in tools.my_devices(user)]
+    system = prompt.system(MAX_TOOL_CALLS, owned)
     turns: list[tuple[str, str]] = []
     steps: list[Step] = []
     given: set[tuple[str, int]] = set()  # the (slug, page) of every passage returned
@@ -57,7 +63,7 @@ def run_agent(question: str, user: str | None = None) -> AgentAnswer:
         error = call.error
         if error is None:
             try:
-                result = tools.call(call.tool, call.arguments)
+                result = tools.call(call.tool, call.arguments, user)
             except ToolError as e:
                 error = str(e)
         given |= {(r.device, r.page) for r in result if isinstance(r, Passage)}
