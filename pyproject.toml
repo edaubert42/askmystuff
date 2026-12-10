@@ -49,7 +49,7 @@ name = "Stages import only the layers below them"
 type = "layers"
 containers = ["askmystuff"]
 layers = [
-    "(api) | (eval)",
+    "(api) | eval",
     "(ask) | (agent) | mcp_server",
     "retrieval | (ingest)",
     "db | llm | fetch",
