@@ -12,12 +12,13 @@ import psycopg
 import pytest
 
 from askmystuff import llm
-from askmystuff.ask import Answer, AskError, Mode, Timings, ask
+from askmystuff.ask import Answer, Mode, Timings, ask
 from askmystuff.ask.__main__ import main
 from askmystuff.llm import Completion
 
 EMBED_S = 0.05  # how long the fake embedding takes
 MODEL_S = 0.15  # how long the fake completion takes: longer, so the two cannot be swapped
+QUESTION = "Que veut dire E21 ?"
 
 
 def vec(*weights: float) -> list[float]:
@@ -39,19 +40,18 @@ def add_manual(conn: psycopg.Connection, slug: str, pages: dict[int, str]) -> No
     ).fetchone()
     assert row is not None
     for page, text in pages.items():
-        vector = "[" + ",".join(str(x) for x in vec(1.0, page)) + "]"
         conn.execute(
             "INSERT INTO chunks (document_id, page, section, text, embedding)"
             " VALUES (%s, %s, 'Section', %s, %s::vector)",
-            (row[0], page, text, vector),
+            (row[0], page, text, str(vec(1.0, page)).replace(" ", "")),
         )
 
 
 class FakeModel:
     """Stands in for `llm.complete` and `llm.embed`: records the calls, replies `reply`."""
 
-    def __init__(self, reply: str) -> None:
-        self.reply = reply
+    def __init__(self) -> None:
+        self.reply = "Rechargez [printer p.1]."
         self.prompts: list[tuple[str, str]] = []
         self.embedded: list[list[str]] = []
 
@@ -68,78 +68,53 @@ class FakeModel:
     @property
     def pages(self) -> list[int]:
         """The pages of the excerpts in the last prompt, in prompt order."""
-        return [
-            int(p) for p in re.findall(r'<excerpt manual="[^"]+" page="(\d+)"', self.prompts[-1][1])
-        ]
+        return [int(p) for p in re.findall(r'<excerpt manual="printer" page="(\d+)"', self.prompt)]
+
+    @property
+    def prompt(self) -> str:
+        return self.prompts[-1][1]
 
 
 @pytest.fixture
-def manuals(migrated: str, monkeypatch: pytest.MonkeyPatch) -> str:
-    """A printer with 8 pages, inserted out of order, and a TV whose text matches every question."""
+def fake(migrated: str, monkeypatch: pytest.MonkeyPatch) -> FakeModel:
+    """A printer with 8 pages, inserted out of order, a TV that matches the questions, the fake."""
     monkeypatch.setenv("DATABASE_URL", migrated)
     with psycopg.connect(migrated, autocommit=True) as conn:
-        add_manual(
-            conn, "printer", {p: f"Page {p} de l'imprimante" for p in (3, 1, 8, 2, 7, 4, 6, 5)}
-        )
+        add_manual(conn, "printer", {p: f"Page {p} imprimante" for p in (3, 1, 8, 2, 7, 4, 6, 5)})
         add_manual(conn, "tv", {1: "Erreur E21 du téléviseur", 2: "Page de la télé"})
-    return migrated
-
-
-def model(monkeypatch: pytest.MonkeyPatch, reply: str = "Rechargez [printer p.1].") -> FakeModel:
-    fake = FakeModel(reply)
-    monkeypatch.setattr(llm, "complete", fake.complete)
-    monkeypatch.setattr(llm, "embed", fake.embed)
-    return fake
+    model = FakeModel()
+    monkeypatch.setattr(llm, "complete", model.complete)
+    monkeypatch.setattr(llm, "embed", model.embed)
+    return model
 
 
 # --- criterion 1: ask() and its two modes --------------------------------------------------------
 
 
-def test_rag_mode_puts_the_5_best_chunks_in_the_prompt(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = model(monkeypatch)
+def test_rag_mode_puts_the_5_best_chunks_in_the_prompt(fake: FakeModel) -> None:
+    answer = ask("printer", QUESTION)
 
-    answer = ask("printer", "Que veut dire E21 ?")
-
-    assert fake.embedded == [["Que veut dire E21 ?"]]
+    assert fake.embedded == [[QUESTION]]
     assert fake.pages == [1, 2, 3, 4, 5]  # the 5 nearest, best first
-    assert "Que veut dire E21 ?" in fake.prompts[0][1]
+    assert f"<question>\n{QUESTION}\n</question>" in fake.prompt
     assert isinstance(answer, Answer)
-    assert answer.text == "Rechargez [printer p.1]."
-    assert answer.citations == [("printer", 1)]
-    assert answer.refused is False
-    assert answer.completion == Completion(
-        "Rechargez [printer p.1].", 1200, 80, 0.0042, MODEL_S, "fake-model"
-    )
+    assert (answer.text, answer.citations, answer.refused) == (fake.reply, [("printer", 1)], False)
+    assert answer.completion == Completion(fake.reply, 1200, 80, 0.0042, MODEL_S, "fake-model")
 
 
-def test_full_mode_puts_every_chunk_in_page_order_without_retrieval(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = model(monkeypatch)
-
-    ask("printer", "Que veut dire E21 ?", mode="full")
+def test_full_mode_puts_every_chunk_in_page_order_without_retrieval(fake: FakeModel) -> None:
+    ask("printer", QUESTION, mode="full")
 
     assert fake.embedded == []
     assert fake.pages == [1, 2, 3, 4, 5, 6, 7, 8]
-    assert "Page 8 de l'imprimante" in fake.prompts[0][1]
-
-
-def test_a_device_without_chunks_is_an_error(manuals: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    model(monkeypatch)
-
-    with pytest.raises(AskError, match="unknown-device"):
-        ask("unknown-device", "Que veut dire E21 ?", mode="full")
+    assert "Page 8 imprimante" in fake.prompt
 
 
 # --- criterion 2: the system prompt ---------------------------------------------------------------
 
 
-def test_the_system_prompt_sets_the_rules(manuals: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = model(monkeypatch)
-
-    ask("printer", "Que veut dire E21 ?")
+def test_the_system_prompt_sets_the_rules(fake: FakeModel) -> None:
+    ask("printer", QUESTION)
 
     system = fake.prompts[0][0]
     assert "only from the excerpts" in system
@@ -151,30 +126,22 @@ def test_the_system_prompt_sets_the_rules(manuals: str, monkeypatch: pytest.Monk
 # --- criterion 3: citations -----------------------------------------------------------------------
 
 
-def test_citations_are_parsed_from_the_text_in_order_once_each(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    model(
-        monkeypatch,
-        "Ouvrez [printer p.3]. Puis [printer p.1] [printer p.3]; [printer p.2, printer p.4].",
+def test_citations_are_parsed_from_the_text_in_order_once_each(fake: FakeModel) -> None:
+    fake.reply = (
+        "Ouvrez [printer p.3]. Puis [printer p.1] [printer p.3]; [printer p.2, printer p.4]."
     )
 
-    assert ask("printer", "Comment ?").citations == [
-        ("printer", 3),
-        ("printer", 1),
-        ("printer", 2),
-        ("printer", 4),
-    ]
+    assert ask("printer", QUESTION).citations == [("printer", p) for p in (3, 1, 2, 4)]
 
 
 def test_a_cited_page_not_in_the_excerpts_is_dropped_and_logged(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    fake: FakeModel, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Pages 1 to 5 are the excerpts: page 8 exists in the manual but was not given to the model.
-    model(monkeypatch, "Voir [printer p.2], [printer p.8] et [tv p.1].")
+    fake.reply = "Voir [printer p.2], [printer p.8] et [tv p.1]."
 
     with caplog.at_level(logging.WARNING, logger="askmystuff.ask"):
-        answer = ask("printer", "Que veut dire E21 ?")
+        answer = ask("printer", QUESTION)
 
     assert answer.citations == [("printer", 2)]
     assert "[printer p.8]" in caplog.text
@@ -187,11 +154,9 @@ def test_a_cited_page_not_in_the_excerpts_is_dropped_and_logged(
 
 @pytest.mark.parametrize("full", [False, True])
 def test_the_command_prints_the_answer_citations_tokens_cost_and_timings(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], full: bool
+    fake: FakeModel, capsys: pytest.CaptureFixture[str], full: bool
 ) -> None:
-    model(monkeypatch, "Rechargez [printer p.1].")
-
-    code = main(["Que veut dire E21 ?", "--device", "printer", *(["--mode", "full"] * full)])
+    code = main([QUESTION, "--device", "printer", *(["--mode", "full"] * full)])
 
     out = capsys.readouterr().out
     assert code == 0
@@ -207,23 +172,17 @@ def test_the_command_prints_the_answer_citations_tokens_cost_and_timings(
 
 
 def test_the_command_fails_with_a_message_for_a_device_without_chunks(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    fake: FakeModel, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    model(monkeypatch)
-
-    assert main(["Que veut dire E21 ?", "--device", "nope"]) == 1
-    assert "nope" in capsys.readouterr().err
+    assert main([QUESTION, "--device", "nope"]) == 1
+    assert "no chunk of device 'nope'" in capsys.readouterr().err
 
 
 # --- criterion 5: timings -------------------------------------------------------------------------
 
 
-def test_rag_timings_hold_embedding_search_model_and_total_seconds(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    model(monkeypatch)
-
-    t = ask("printer", "Que veut dire E21 ?").timings
+def test_rag_timings_hold_embedding_search_model_and_total_seconds(fake: FakeModel) -> None:
+    t = ask("printer", QUESTION).timings
 
     assert isinstance(t, Timings)
     assert EMBED_S <= t.embed_s < MODEL_S  # the fake embedding only
@@ -232,12 +191,8 @@ def test_rag_timings_hold_embedding_search_model_and_total_seconds(
     assert t.total_s >= t.embed_s + t.search_s + t.model_s
 
 
-def test_full_timings_have_no_embedding_and_no_search(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    model(monkeypatch)
-
-    t = ask("printer", "Que veut dire E21 ?", mode="full").timings
+def test_full_timings_have_no_embedding_and_no_search(fake: FakeModel) -> None:
+    t = ask("printer", QUESTION, mode="full").timings
 
     assert (t.embed_s, t.search_s) == (0, 0)
     assert MODEL_S <= t.model_s <= t.total_s
@@ -247,47 +202,36 @@ def test_full_timings_have_no_embedding_and_no_search(
 
 
 @pytest.mark.parametrize("mode", ["rag", "full"])
-def test_the_prompt_holds_only_the_selected_devices_excerpts(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, mode: Mode
-) -> None:
-    fake = model(monkeypatch)
-
+def test_the_prompt_holds_only_the_selected_devices_excerpts(fake: FakeModel, mode: Mode) -> None:
     ask("printer", "Erreur E21 du téléviseur", mode=mode)
 
-    prompt = fake.prompts[0][1]
-    assert "imprimante" in prompt
-    assert "Page de la télé" not in prompt
-    assert prompt.count('manual="printer"') == len(fake.pages)
-    assert 'manual="tv"' not in prompt
+    assert "imprimante" in fake.prompt
+    assert "télé" not in fake.prompt.split("<question>")[0]
+    assert fake.prompt.count('manual="printer"') == len(fake.pages) > 0
+    assert 'manual="tv"' not in fake.prompt
 
 
 @pytest.mark.parametrize("reply", ["NOT_FOUND", "  NOT_FOUND\n", "NOT_FOUND."])
-def test_not_found_is_a_refusal_without_citations(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, reply: str
-) -> None:
-    model(monkeypatch, reply)
+def test_not_found_is_a_refusal_without_citations(fake: FakeModel, reply: str) -> None:
+    fake.reply = reply
 
     answer = ask("printer", "Quelle est la capitale du Pérou ?")
 
-    assert answer.refused is True
-    assert answer.citations == []
+    assert (answer.refused, answer.citations) == (True, [])
 
 
-def test_an_answer_that_mentions_not_found_is_not_a_refusal(
-    manuals: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    model(monkeypatch, "Le code NOT_FOUND n'existe pas ; E21 : bourrage [printer p.2].")
+def test_an_answer_that_mentions_not_found_is_not_a_refusal(fake: FakeModel) -> None:
+    fake.reply = "Le code NOT_FOUND n'existe pas ; E21 : bourrage [printer p.2]."
 
-    answer = ask("printer", "Que veut dire E21 ?")
+    answer = ask("printer", QUESTION)
 
-    assert answer.refused is False
-    assert answer.citations == [("printer", 2)]
+    assert (answer.refused, answer.citations) == (False, [("printer", 2)])
 
 
 def test_the_command_says_when_the_manual_does_not_answer(
-    manuals: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    fake: FakeModel, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    model(monkeypatch, "NOT_FOUND")
+    fake.reply = "NOT_FOUND"
 
     assert main(["Quelle est la capitale du Pérou ?", "--device", "printer"]) == 0
     assert "Not found in the manual." in capsys.readouterr().out
