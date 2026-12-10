@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -65,3 +67,54 @@ def test_ci_checks_the_structure_and_the_import_contract():
     runs = [step.get("run", "") for step in steps]
     assert "python3 tools/structure.py" in runs
     assert "uv run lint-imports" in runs
+
+
+@pytest.fixture
+def package(tmp_path: Path) -> Path:
+    """A project with the repository's own lint config and a clean `askmystuff` package."""
+    (tmp_path / "pyproject.toml").write_text((ROOT / "pyproject.toml").read_text())
+    (tmp_path / "askmystuff/tracing").mkdir(parents=True)
+    (tmp_path / "askmystuff/llm").mkdir()
+    (tmp_path / "askmystuff/ingest").mkdir()
+    for init in ("", "tracing/", "llm/", "ingest/"):
+        (tmp_path / f"askmystuff/{init}__init__.py").write_text("")
+    (tmp_path / "askmystuff/fetch.py").write_text("")  # `fetch` and `llm` are not optional layers
+    (tmp_path / "askmystuff/llm/core.py").write_text(_imports("tracing"))
+    (tmp_path / "askmystuff/ingest/core.py").write_text(_imports("llm"))
+    return tmp_path
+
+
+def _imports(stage: str) -> str:
+    return f'from askmystuff import {stage}\n\n__all__ = ["{stage}"]\n'
+
+
+def _tool(name: str, *args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    exe = Path(sys.executable).parent / name
+    return subprocess.run([str(exe), *args], cwd=cwd, capture_output=True, text=True)
+
+
+def test_a_clean_package_passes_the_contracts_and_ruff(package: Path):
+    assert _tool("lint-imports", cwd=package).returncode == 0
+    assert _tool("ruff", "check", "askmystuff", cwd=package).returncode == 0
+
+
+def test_a_stage_importing_a_higher_one_fails_the_layers_contract(package: Path):
+    (package / "askmystuff/llm/core.py").write_text(_imports("ingest"))
+    result = _tool("lint-imports", cwd=package)
+    assert result.returncode != 0
+    assert "Stages import only the layers below them BROKEN" in result.stdout
+
+
+def test_an_import_cycle_between_sibling_modules_fails(package: Path):
+    (package / "askmystuff/llm/a.py").write_text("from askmystuff.llm import b\n")
+    (package / "askmystuff/llm/b.py").write_text("from askmystuff.llm import a\n")
+    result = _tool("lint-imports", cwd=package)
+    assert result.returncode != 0
+    assert "No import cycle between the modules of a package BROKEN" in result.stdout
+
+
+def test_an_import_inside_a_function_fails_ruff(package: Path):
+    (package / "askmystuff/llm/lazy.py").write_text("def f():\n    import json\n    return json\n")
+    result = _tool("ruff", "check", "askmystuff", cwd=package)
+    assert result.returncode != 0
+    assert "PLC0415" in result.stdout
