@@ -1,50 +1,19 @@
 """The schema and the migration runner, against a real Postgres with pgvector.
 
-Each test gets its own throwaway database on the server `DATABASE_URL` points to. Nothing is
-skipped: without `DATABASE_URL` the tests fail, so CI cannot pass without a database.
+Each test gets its own throwaway database on the server `DATABASE_URL` points to (conftest.py).
+Nothing is skipped: without `DATABASE_URL` the tests fail, so CI cannot pass without a database.
 """
 
 import os
 import subprocess
 import sys
-import uuid
-from collections.abc import Iterator
 from pathlib import Path
 from typing import LiteralString
 
 import psycopg
 import pytest
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 
 from askmystuff import db
-
-# --- fixtures: a fresh empty database per test ------------------------------------------------
-
-
-@pytest.fixture
-def database_url() -> Iterator[str]:
-    base = os.environ.get("DATABASE_URL")
-    assert base, (
-        "DATABASE_URL is not set: `docker compose up -d --wait`, then export it (.env.example)"
-    )
-    name = f"askmystuff_test_{uuid.uuid4().hex[:12]}"
-    with psycopg.connect(base, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    try:
-        yield make_conninfo(base, dbname=name)
-    finally:
-        with psycopg.connect(base, autocommit=True) as admin:
-            admin.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
-            )
-
-
-@pytest.fixture
-def migrated(database_url: str) -> str:
-    with psycopg.connect(database_url) as conn:
-        db.migrate(conn)
-    return database_url
 
 
 def run_cli(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -172,6 +141,21 @@ def test_documents_columns(migrated: str) -> None:
         "pages",
         "fetched_at",
     }
+
+
+def test_user_devices_links_a_user_to_a_device_once_and_goes_with_the_device(
+    migrated: str,
+) -> None:
+    assert set(columns(migrated, "user_devices")) == {"user_id", "device_id"}
+    with psycopg.connect(migrated) as conn:
+        device = add_device(conn)
+        conn.execute("INSERT INTO user_devices VALUES ('alice', %s)", (device,))
+        conn.commit()
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute("INSERT INTO user_devices VALUES ('alice', %s)", (device,))
+        conn.rollback()
+        conn.execute("DELETE FROM devices WHERE id = %s", (device,))
+        assert conn.execute("SELECT count(*) FROM user_devices").fetchone() == (0,)
 
 
 def test_chunks_columns_with_a_768_dimension_embedding(migrated: str) -> None:
