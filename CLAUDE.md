@@ -23,6 +23,7 @@ Read before working:
 ## Checks
 
 The gates are the steps of `.github/workflows/ci.yml` and, for `frontend/`, of `frontend-ci.yml`; run them locally and have them green before opening a PR.
+Tests that need the database: `docker compose up -d --wait db`, then `uv run --env-file .env.example pytest` (same `DATABASE_URL` as CI).
 
 ## Agents that build askmystuff
 
