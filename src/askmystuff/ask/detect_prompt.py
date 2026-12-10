@@ -21,7 +21,8 @@ class Rule:
 RULES = (
     Rule(
         "A question may name its device, or only describe it: a part, a light, a function, a "
-        "symptom, an error code. An ink light that blinks is the printer's, even unnamed.",
+        "symptom, an error code. A device fits when it has what the question describes, even "
+        "when the question does not name it.",
         "Most questions name no device: matching names alone would miss them.",
     ),
     Rule(
@@ -88,6 +89,6 @@ def slugs(reply: str, known: list[str]) -> list[str]:
     The reply is split on lines, commas and semicolons; a piece is a slug when, once stripped of
     list marks, backticks, quotes and a final dot, it equals a known slug.
     """
-    allowed = set(known)
+    allowed = {slug.lower(): slug for slug in known}
     pieces = (piece.strip(DECORATION).lower() for piece in SEPARATORS.split(reply))
-    return list(dict.fromkeys(p for p in pieces if p in allowed))
+    return list(dict.fromkeys(allowed[p] for p in pieces if p in allowed))
