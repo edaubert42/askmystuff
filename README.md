@@ -84,7 +84,7 @@ src/askmystuff/
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
-├── agent/       planned: the tool loop over list_devices and search_manual
+├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         planned: FastAPI, POST /ask and the HTML page
 └── eval/        planned: the reference questions, the metrics, the judge
@@ -114,7 +114,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [ ] `POST /ask` and the demo page
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
-- [ ] The agent
+- [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
+- [ ] The agent's memory, prompt-injection tests and trajectory evaluation
 
 ## Run what exists
 
