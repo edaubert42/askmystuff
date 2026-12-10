@@ -117,7 +117,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
-- [ ] The agent's memory, prompt-injection tests and trajectory evaluation
+- [x] The agent's memory: with `--user ID`, `remember_device` and `my_devices` keep the devices the user owns in `user_devices`, and each run starts knowing them
+- [ ] Prompt-injection tests and trajectory evaluation of the agent
 
 ## Run what exists
 

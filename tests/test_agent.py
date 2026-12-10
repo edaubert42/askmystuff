@@ -201,3 +201,92 @@ def test_the_command_prints_the_answer_and_the_steps(
     assert f"citations: [{PRINTER} p.1]" in out
     assert re.search(r"1\. list_devices\(\) -> \d+ chars", out)
     assert re.search(rf'2\. search_manual\(device="{PRINTER}", query="E-01"\) -> \d+ chars', out)
+
+
+# --- issue 35: memory of the devices the user owns -----------------------------------------------
+
+TV = "philips-tv-8501"
+
+
+def owned(url: str) -> list[tuple[str, str]]:
+    """The rows of `user_devices`, as (user_id, device slug)."""
+    with psycopg.connect(url) as conn:
+        query = "SELECT user_id, slug FROM user_devices JOIN devices ON devices.id = device_id"
+        return sorted(conn.execute(query + " ORDER BY 1, 2").fetchall())
+
+
+def test_a_device_remembered_in_one_run_is_given_to_the_agent_in_the_next(
+    model: ScriptedModel, migrated: str
+) -> None:
+    model.script = [call("remember_device", device=PRINTER), "Noté."]
+    first = run_agent("J'ai une imprimante Epson.", user="alice")
+    assert [(s.tool, s.error) for s in first.steps] == [("remember_device", None)]
+    assert owned(migrated) == [("alice", PRINTER)]
+    assert PRINTER in results(model.prompts[1])[0]
+    assert PRINTER not in "\n".join(model.calls[0])  # alice owned nothing at the first start
+
+    model.calls.clear()
+    model.script = [call("my_devices"), "Vous avez une imprimante."]
+    second = run_agent("Quels appareils ai-je ?", user="alice")
+
+    assert PRINTER in "\n".join(model.calls[0])  # given at the start of the run
+    assert [(s.tool, s.error) for s in second.steps] == [("my_devices", None)]
+    assert [d["slug"] for d in json.loads(results(model.prompts[1])[0])] == [PRINTER]
+
+
+def test_another_user_does_not_see_the_devices_of_alice(
+    model: ScriptedModel, migrated: str
+) -> None:
+    model.script = [call("remember_device", device=PRINTER), "Noté."]
+    run_agent("J'ai une imprimante Epson.", user="alice")
+    model.calls.clear()
+    model.script = [
+        call("my_devices"),
+        call("remember_device", device=TV),
+        call("my_devices"),
+        "Ok",
+    ]
+
+    run_agent("Quels appareils ai-je ?", user="bob")
+
+    assert PRINTER not in "\n".join(model.calls[0])
+    shown = [[d["slug"] for d in json.loads(r)] for r in results(model.prompts[3])]
+    assert shown == [[], [TV], [TV]]
+    assert owned(migrated) == [("alice", PRINTER), ("bob", TV)]
+
+
+def test_remembering_a_device_twice_keeps_one_row_and_an_unknown_device_is_an_error(
+    model: ScriptedModel, migrated: str
+) -> None:
+    model.script = [
+        call("remember_device", device=PRINTER),
+        call("remember_device", device=PRINTER),
+        call("remember_device", device="fridge"),
+        "Ok",
+    ]
+
+    answer = run_agent(QUESTION, user="alice")
+
+    assert [s.error is None for s in answer.steps] == [True, True, False]
+    assert "unknown device 'fridge'" in results(model.prompts[3])[2]
+    assert owned(migrated) == [("alice", PRINTER)]
+
+
+def test_without_a_user_the_memory_tools_are_not_offered_and_fail(model: ScriptedModel) -> None:
+    model.script = [call("my_devices"), "NOT_FOUND"]
+
+    answer = run_agent(QUESTION)
+
+    assert "remember_device" not in model.calls[0][0]
+    assert answer.steps[0].error is not None and "no user" in answer.steps[0].error
+
+
+def test_the_command_takes_a_user_and_remembers_for_it(
+    model: ScriptedModel, migrated: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model.script = [call("remember_device", device=PRINTER), "Noté."]
+
+    assert main(["J'ai une imprimante Epson.", "--user", "alice"]) == 0
+
+    assert "remember_device" in capsys.readouterr().out
+    assert owned(migrated) == [("alice", PRINTER)]

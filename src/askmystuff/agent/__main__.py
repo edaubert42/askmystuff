@@ -1,4 +1,4 @@
-"""Usage: uv run python -m askmystuff.agent "question" """
+"""Usage: uv run python -m askmystuff.agent "question" [--user ID]"""
 
 import argparse
 import json
@@ -31,10 +31,11 @@ def main(argv: Sequence[str]) -> int:
         prog="python -m askmystuff.agent", description="Ask the manuals of your devices."
     )
     parser.add_argument("question")
+    parser.add_argument("--user", help="who is asking: the agent remembers the devices they own")
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(levelname)s %(name)s: %(message)s")  # dropped citations
     try:
-        answer = run_agent(args.question)
+        answer = run_agent(args.question, args.user)
     except (DatabaseError, LLMError, psycopg.Error) as error:
         print(error, file=sys.stderr)
         return 1
