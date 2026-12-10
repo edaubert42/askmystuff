@@ -1,7 +1,8 @@
 """The demo's HTTP API and its page: `uv run uvicorn askmystuff.api:app`.
 
 `GET /devices` lists the devices, `POST /ask {device, question}` returns the `Answer` of `ask()` in
-`rag` mode, `GET /` serves the one HTML page (`page.html`), `GET /health` checks the database.
+`rag` mode, `GET /` serves the page (`static/page.html`, with `page.css` and `page.js` under
+`/static`, nothing loaded from outside the app), `GET /health` checks the database.
 Each client IP (the first `X-Forwarded-For` address, else the socket's) may ask 10 questions an
 hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens.
 """
@@ -15,6 +16,7 @@ from typing import Annotated
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from askmystuff import db
@@ -28,7 +30,7 @@ ASK_LIMIT = 10  # questions per client per hour
 WINDOW_S = 3600.0
 MAX_OUTPUT_TOKENS = 1024
 MAX_QUESTION = 500
-PAGE = Path(__file__).with_name("page.html")
+STATIC = Path(__file__).with_name("static")
 
 DEVICES_SQL = """
 SELECT v.slug, v.label, v.brand, v.model,
@@ -114,7 +116,7 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def page() -> str:
-        return PAGE.read_text(encoding="utf-8")
+        return (STATIC / "page.html").read_text(encoding="utf-8")
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -141,6 +143,7 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
             raise HTTPException(404, str(error)) from error
         return to_json(result)
 
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
 

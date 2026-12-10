@@ -21,7 +21,7 @@ import psycopg
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
 
 from askmystuff import llm
 from askmystuff.api import ASK_LIMIT, MAX_OUTPUT_TOKENS, create_app
@@ -30,6 +30,7 @@ from askmystuff.llm import Completion, LLMError
 PRINTER = "epson-ecotank-et-2830"  # real slugs: the page names and draws a device by its slug
 TV = "philips-tv-8501"
 GADGET = "unknown-gadget"
+APOS = chr(0x2019)  # the French typographic apostrophe of the page's texts
 QUESTION = "Comment recharger l'encre ?"
 
 
@@ -181,7 +182,7 @@ def test_ask_a_failing_model_is_a_502_not_a_crash(client: TestClient, model: Fak
     assert ask(client).status_code == 502
 
 
-# --- the page: its three files ---------------------------------------------------------------------
+# --- the page: its three files --------------------------------------------------------------------
 
 GITHUB = "https://github.com/edaubert42/askmystuff"
 STATIC = ("page.css", "page.js")
@@ -250,7 +251,7 @@ def open_page(model: FakeModel, browser: Browser) -> Iterator[OpenPage]:
     while not server.started:
         assert time.monotonic() < deadline, "uvicorn did not start"
         time.sleep(0.05)
-    contexts = []
+    contexts: list[BrowserContext] = []
 
     def open_home(**options: Any) -> Page:
         context = browser.new_context(base_url=f"http://127.0.0.1:{port}", **options)
@@ -296,7 +297,7 @@ def test_the_empty_state_has_the_eyebrow_the_headline_the_lede_and_the_field(pag
     expect(page.locator(".eyebrow")).to_contain_text("manuels constructeur")
     expect(page.locator("h1")).to_have_text("RTFM ? Plus besoin. Posez la question.")
     expect(page.locator("h1 abbr")).to_have_attribute("title", "Read The F*** Manual")
-    expect(page.locator(".lede")).to_contain_text("Un LLM peut lire un manuel entier d’un coup")
+    expect(page.locator(".lede")).to_contain_text(f"Un LLM peut lire un manuel entier d{APOS}un")
     expect(page.locator("#question")).to_have_attribute("aria-label", "Votre question")
     expect(page.locator("#answer .card")).to_have_count(0)
 
@@ -332,7 +333,7 @@ def test_three_try_questions_fill_the_field_and_pick_their_device(page: Page) ->
     tries.nth(0).click()
 
     expect(page.locator("#question")).to_have_value(
-        "Le voyant d’encre clignote en orange, que faire ?"
+        f"Le voyant d{APOS}encre clignote en orange, que faire ?"
     )
     expect(page.locator("#devices .chip").nth(0)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#answer .card")).to_have_count(0)  # it fills the field, not asks
@@ -482,14 +483,11 @@ def test_the_loading_state_animates_otherwise(
 
 def test_every_control_is_reachable_from_the_keyboard_with_a_visible_focus(page: Page) -> None:
     page.locator("#question").focus()
-    ring = "e => { const s = getComputedStyle(e); return [s.outlineStyle, parseFloat(s.outlineWidth)]; }"
-    stops = []
+    ring = "e => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineWidth)]"
     for _ in range(7):  # the send button, the three chips, the three questions to try
         page.keyboard.press("Tab")
-        stops.append(page.evaluate(f"({ring})(document.activeElement)"))
-        assert stops[-1][0] != "none" and stops[-1][1] > 0, page.evaluate(
-            "document.activeElement.outerHTML"
-        )
+        style, width = page.evaluate(f"({ring})(document.activeElement)")
+        assert style != "none" and width > 0, page.evaluate("document.activeElement.outerHTML")
 
     page.keyboard.press("Enter")  # on the last question to try
     expect(page.locator("#question")).to_have_value("Comment réinitialiser le casque ?")
