@@ -3,10 +3,11 @@ what its excerpts say)?
 
 It runs through `llm.complete()` on the backend that did not answer (`ASKMYSTUFF_LLM`), so a model
 family never grades itself. It replies in JSON; a reply that is not the expected JSON object is a
-`Verdict` with `error` set, never a pass. `no_answer` and `trap` questions, and refusals, are
-scored without it: the manual does not answer a `no_answer` or `trap` question, so a refusal is
-correct and any answer is both wrong and unsupported by the manual; a refusal states nothing, so
-it is faithful, and it is wrong on a question the manual answers.
+`Verdict` with `error` set, never a pass. Refusals are scored without it: a refusal states
+nothing, so it is faithful; it is correct on a `no_answer` or `trap` question and wrong on a
+question the manual answers. The manual does not answer a `no_answer` or `trap` question, so any
+other answer is wrong without the judge, but whether it is faithful to its excerpts is the judge's
+to say.
 """
 
 import html
@@ -74,30 +75,41 @@ def judge(
     if question_type not in QUESTION_TYPES:
         raise ValueError(f"unknown question type {question_type!r}: use one of {QUESTION_TYPES}")
     refused = is_refusal(answer)
-    if question_type in UNANSWERABLE:
-        if refused:
-            return Verdict(True, True, "Refused a question the manual does not answer.")
-        return Verdict(False, False, "Answered a question the manual does not answer.")
+    unanswerable = question_type in UNANSWERABLE
     if refused:
+        if unanswerable:
+            return Verdict(True, True, "Refused a question the manual does not answer.")
         return Verdict(False, True, "Refused a question the manual answers.")
 
     backend = OTHER_BACKEND[llm.configured_backend()]
     completion = llm.complete(
         SYSTEM, user_prompt(question, expected_answer, answer, excerpts), backend=backend
     )
-    return parse(completion.text)
+    verdict = parse(completion.text)
+    if unanswerable and not verdict.error:
+        reason = f"Answered a question the manual does not answer. {verdict.reason}"
+        return Verdict(False, verdict.faithful, reason)
+    return verdict
+
+
+TAGS = re.compile(r"</(excerpts?|question|expected_answer|answer)", re.IGNORECASE)
+
+
+def defuse(text: str) -> str:
+    """`text` with any closing tag of the prompt broken, so it cannot end its block."""
+    return TAGS.sub(r"<\\/\1", text)
 
 
 def user_prompt(question: str, expected_answer: str, answer: str, excerpts: list[Excerpt]) -> str:
     blocks: list[str] = []
     for e in excerpts:
         section = f' section="{html.escape(e.section)}"' if e.section else ""
-        blocks.append(f'<excerpt page="{e.page}"{section}>\n{e.text}\n</excerpt>')
+        blocks.append(f'<excerpt page="{e.page}"{section}>\n{defuse(e.text)}\n</excerpt>')
     return (
         "<excerpts>\n" + "\n".join(blocks) + "\n</excerpts>\n\n"
-        f"<question>\n{question}\n</question>\n\n"
-        f"<expected_answer>\n{expected_answer}\n</expected_answer>\n\n"
-        f"<answer>\n{answer}\n</answer>"
+        f"<question>\n{defuse(question)}\n</question>\n\n"
+        f"<expected_answer>\n{defuse(expected_answer)}\n</expected_answer>\n\n"
+        f"<answer>\n{defuse(answer)}\n</answer>"
     )
 
 

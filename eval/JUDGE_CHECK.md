@@ -5,7 +5,7 @@ The judge (`src/askmystuff/eval/judge.py`) decides whether each answer is **corr
 ## Pick the 10 verdicts
 
 1. Take the results of a run, in `eval/results/`. Each judged answer comes with its question, expected answer, excerpts, answer and verdict.
-2. Keep only `single` and `two_page` questions that were not refused: `no_answer` and `trap` questions, and refusals, are scored without the judge.
+2. Keep only `single` and `two_page` questions that were not refused: refusals are scored without the judge, and an answer to a `no_answer` or `trap` question is wrong without it (the judge only rules on its faithfulness).
 3. Draw 10 at random, with a seed you write below so someone else can draw the same ones, for example `python3 -c "import random; random.seed(SEED); print(random.sample(IDS, 10))"` over the question ids.
 4. When fewer than 3 of the 10 failed (`correct` or `faithful` false), swap passes for failures drawn the same way until 3 failed: a judge that says yes to everything must not pass this check.
 
