@@ -107,7 +107,9 @@ def test_two_pages_each_with_a_quote_and_a_refusal_pass(run: Any) -> None:
         expected_pages=[2, 3],
         quotes=[{"page": 2, "text": "chiffon doux"}, {"page": 3, "text": "Débranchez toujours"}],
     )
-    no = question(id="tv-02", type="no_answer", expected_pages=[], quotes=[], expected_answer=REFUSAL)
+    no = question(
+        id="tv-02", type="no_answer", expected_pages=[], quotes=[], expected_answer=REFUSAL
+    )
     trap = no | {"id": "tv-03", "type": "trap"}
     assert run(two, no, trap) == (0, "")
 
