@@ -95,7 +95,7 @@ def test_cli_migrate_applies_the_packaged_files_and_records_them(database_url: s
     result = run_cli_on(database_url)
     assert result.returncode == 0, result.stderr
     packaged = sorted(p.name for p in db.MIGRATIONS.glob("*.sql"))
-    assert packaged, "no migration under src/askmystuff/migrations/"
+    assert packaged, "no migration under src/askmystuff/db/migrations/"
     with psycopg.connect(database_url) as conn:
         recorded = [r[0] for r in conn.execute("SELECT name FROM schema_migrations ORDER BY name")]
     assert recorded == packaged
