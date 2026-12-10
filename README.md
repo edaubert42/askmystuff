@@ -6,7 +6,7 @@ askmystuff also measures one question: **does a device manual still need RAG whe
 
 Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
 
-**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Status](#status) · [Run what exists](#run-what-exists) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
 
 ## Why
 
@@ -71,6 +71,37 @@ flowchart LR
 - **Demo**: fixed devices, `rag` mode only, `full` shown through its measured results. One HTML page served by FastAPI, 10 questions per hour per visitor, a token cap per answer.
 - **Agent**, after the comparison: a tool loop written without a framework, where the model calls `list_devices` and `search_manual(device, query)` until it answers. The same two tools are exposed by an MCP server. Five prompt-injection tests check that instructions hidden in a question or in a manual's text change nothing.
 
+## Layout
+
+The stages of `src/askmystuff/`. A stage with more than one file is a folder; new code goes in the folder of its stage.
+
+```text
+src/askmystuff/
+├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
+├── db/          planned: Postgres connection, migrations, the devices, documents, chunks schema
+├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
+├── tracing.py   planned: one Langfuse trace per question, one span per stage
+├── ingest/      planned: PDF pages to chunks and embeddings in the database
+├── retrieval/   planned: hybrid search, pgvector and full-text fused with RRF, by device
+├── ask/         planned: the rag and full modes, the prompt, the answer with citations
+├── agent/       planned: the tool loop over list_devices and search_manual
+├── mcp.py       planned: the MCP server exposing the same two tools
+├── api/         planned: FastAPI, POST /ask and the HTML page
+└── eval/        planned: the reference questions, the metrics, the judge
+```
+
+A stage imports only the lines below its own; stages on one line do not import each other:
+
+```text
+api | eval
+ask | agent | mcp
+retrieval | ingest
+db | llm | fetch
+tracing
+```
+
+CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
+
 ## Status
 
 - [x] One model interface, `llm.complete()`, with the Claude CLI and the Gemini API behind it, and the cost of each call
@@ -109,7 +140,7 @@ Coding agents build askmystuff from GitHub issues, in GitHub Actions (`.github/w
 
 Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
 
-An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, pytest against a real database, a secret scan, and checks on the size and the description of the pull request (about 400 lines and 150 words at most).
+An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (about 400 lines and 150 words at most).
 
 Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
 
