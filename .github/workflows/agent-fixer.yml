@@ -64,6 +64,7 @@ jobs:
             --effort high
             --max-turns 80
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*),Bash(gh run list:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Agent,Task"
 
   on-ci-failure:
     # CI and Frontend can both fail on one push: one fixer at a time per branch.
@@ -107,6 +108,7 @@ jobs:
             --effort high
             --max-turns 60
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh run view:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. CI run ${{ github.event.workflow_run.id }} failed
             on branch `${{ github.event.workflow_run.head_branch }}`, which you have checked out.
@@ -149,6 +151,7 @@ jobs:
             --effort high
             --max-turns 60
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. Branch `${{ inputs.branch }}`, which you have
             checked out, conflicts with main, which moved since; GitHub runs no CI on its PR until it merges main.
@@ -227,6 +230,7 @@ jobs:
             --effort high
             --max-turns 80
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. The reviewer asked for changes on
             PR #${{ github.event.issue.number }}, branch `${{ steps.verdicts.outputs.branch }}`, which you have checked out.
