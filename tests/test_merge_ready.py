@@ -166,10 +166,12 @@ def test_a_merge_github_refuses_fails_with_its_reason_and_closes_nothing(capsys:
 
 def _merge_step(tmp_path: Path, code: int, out: str = "") -> tuple[int, str]:
     """Run agent-merge's shell step with merge_ready.py answering `code`; return gh's calls."""
-    step = next(s for s in yaml.safe_load(WORKFLOW.read_text())["jobs"]["merge"]["steps"] if "run" in s)
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["merge"]["steps"]
+    step = next(s for s in steps if "run" in s)
     log = tmp_path / "gh.log"
     fakes = {
-        "python3": f'[ "$1" = tools/blockers.py ] && {{ echo 5; exit 0; }}\necho "{out}"\nexit {code}',
+        "python3": f'[ "$1" = tools/blockers.py ] && {{ echo 5; exit 0; }}\n'
+        f'echo "{out}"\nexit {code}',
         "gh": f'echo "$*" >> {log}',
     }
     for name, body in fakes.items():
