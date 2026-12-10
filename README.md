@@ -87,7 +87,7 @@ src/askmystuff/
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
-└── eval/        the judge of correctness and faithfulness, the check of the reference questions; planned: the metrics
+└── eval/        the judge of correctness and faithfulness, the check of the reference questions, the agent's trajectory; planned: the metrics
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -121,7 +121,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
 - [x] The agent's memory: with `--user ID`, `remember_device` and `my_devices` keep the devices the user owns in `user_devices`, and each run starts knowing them
 - [x] Five prompt-injection tests for `ask` and the agent, against the real model (`tests/injection/`); excerpts, questions and tool results reach the prompt in tags their text cannot close
-- [ ] The agent's trajectory evaluation
+- [x] The agent's trajectory evaluation: `uv run python -m askmystuff.eval.trajectory [--subset ci]` asks the agent each reference question with its device named, scores whether it searched that device's manual and no other, and the number of steps, in `eval/results/<date>-trajectory.json` and a table
 
 ## Run what exists
 
