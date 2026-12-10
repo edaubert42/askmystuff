@@ -4,6 +4,7 @@ GitHub is faked through `gh` (the network); the workflow is read at the path Git
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import yaml
 from merge_ready import main
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/agent-merge.yml"
+FIXER = Path(__file__).parents[1] / ".github/workflows/agent-fixer.yml"
 BRANCH = "agent/issue-4-ingest"
 Cap = pytest.CaptureFixture[str]
 GREEN = ["checks", "size", "secrets", "description", "review"]
@@ -25,6 +27,7 @@ def _pr(**change: Any) -> dict[str, Any]:
         "isDraft": False,
         "headRefName": BRANCH,
         "headRefOid": "abc123",
+        "mergeable": "MERGEABLE",
         "body": "Closes #4\n\n## What\n\nIngest.",
         "files": [{"path": "src/askmystuff/ingest.py"}],
         "commits": [{"committedDate": "2026-12-09T10:00:00Z"}],
@@ -40,8 +43,9 @@ def _verdict(text: str, at: str = "2026-12-09T10:05:00Z", login: str = "claude[b
 
 
 class FakeGh:
-    def __init__(self, pr: dict[str, Any], comments: list[dict[str, Any]]):
+    def __init__(self, pr: dict[str, Any], comments: list[dict[str, Any]], refuse: str = ""):
         self.pr, self.comments, self.calls = pr, comments, list[list[str]]()
+        self.refuse = refuse  # what GitHub answers when it refuses the merge
 
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
@@ -51,6 +55,8 @@ class FakeGh:
             out = json.dumps(self.pr)
         elif cmd[1] == "api":
             out = "\n".join(json.dumps(c) for c in self.comments)
+        elif cmd[1:3] == ["pr", "merge"] and self.refuse:
+            return subprocess.CompletedProcess(cmd, 1, "", self.refuse)
         else:
             out = ""
         return subprocess.CompletedProcess(cmd, 0, out, "")
@@ -59,8 +65,8 @@ class FakeGh:
         return any(c[1:3] == ["pr", "merge"] for c in self.calls)
 
 
-def _run(gh: FakeGh, capsys: pytest.CaptureFixture[str]) -> tuple[str, str]:
-    assert main([BRANCH], run=gh) == 0
+def _run(gh: FakeGh, capsys: pytest.CaptureFixture[str], code: int = 0) -> tuple[str, str]:
+    assert main([BRANCH], run=gh) == code
     out = capsys.readouterr()
     return out.out, out.err
 
@@ -142,3 +148,81 @@ def test_workflow_runs_after_ci_and_review_and_starts_the_unblocked_issues():
     assert "tools/merge_ready.py" in script and "tools/blockers.py unblocked" in script
     assert "persist-credentials: false" in script
     assert "ref:" not in script  # main's code, never the PR's
+
+
+def test_a_pr_in_conflict_with_main_is_handed_to_the_fixer_not_merged(capsys: Cap):
+    gh = FakeGh(_pr(mergeable="CONFLICTING"), [_verdict("ready to merge")])
+    out, err = _run(gh, capsys, code=2)
+    assert not gh.merged() and out == ""
+    assert "conflict" in err
+
+
+def test_a_merge_github_refuses_fails_with_its_reason_and_closes_nothing(capsys: Cap):
+    gh = FakeGh(_pr(), [_verdict("ready to merge")], refuse="Required status check is expected")
+    out, err = _run(gh, capsys, code=1)
+    assert out == "" and "Required status check is expected" in err
+    assert not any(c[1:3] == ["issue", "close"] for c in gh.calls)
+
+
+def _merge_step(tmp_path: Path, code: int, out: str = "") -> tuple[int, str]:
+    """Run agent-merge's shell step with merge_ready.py answering `code`; return gh's calls."""
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["merge"]["steps"]
+    step = next(s for s in steps if "run" in s)
+    log = tmp_path / "gh.log"
+    fakes = {
+        "python3": f'[ "$1" = tools/blockers.py ] && {{ echo 5; exit 0; }}\n'
+        f'echo "{out}"\nexit {code}',
+        "gh": f'echo "$*" >> {log}',
+    }
+    for name, body in fakes.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = os.environ | {"PATH": f"{tmp_path}:{os.environ['PATH']}", "BRANCH": BRANCH}
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True)
+    return done.returncode, log.read_text() if log.exists() else ""
+
+
+def test_the_merge_step_starts_the_coder_on_what_the_merge_unblocked(tmp_path: Path):
+    assert _merge_step(tmp_path, 0, "4") == (0, "workflow run agent-coder.yml -f issue=5\n")
+
+
+def test_the_merge_step_asks_the_fixer_to_merge_main_on_a_conflict(tmp_path: Path):
+    assert _merge_step(tmp_path, 2) == (0, f"workflow run agent-fixer.yml -f branch={BRANCH}\n")
+
+
+def test_the_merge_step_fails_when_the_merge_fails(tmp_path: Path):
+    code, calls = _merge_step(tmp_path, 1)
+    assert code != 0 and calls == ""
+
+
+def test_the_fixer_merges_main_into_an_agent_branch_on_request():
+    fixer = yaml.safe_load(FIXER.read_text())
+    assert "branch" in fixer[True]["workflow_dispatch"]["inputs"]
+    job = fixer["jobs"]["on-conflict"]
+    assert "workflow_dispatch" in job["if"] and "agent/" in job["if"]
+    assert "git merge origin/main" in FIXER.read_text()
+
+
+def test_the_sweep_hands_every_agent_pr_in_conflict_to_the_fixer(tmp_path: Path):
+    """GitHub runs no CI on a PR in conflict, so nothing else would ever wake it up."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow[True]["schedule"]
+    step = next(s for s in workflow["jobs"]["sweep"]["steps"] if "run" in s)
+    prs = [
+        {"headRefName": "agent/issue-4-ingest", "mergeable": "CONFLICTING"},
+        {"headRefName": "agent/issue-5-search", "mergeable": "MERGEABLE"},
+        {"headRefName": "docs/demo", "mergeable": "CONFLICTING"},
+    ]
+    log = tmp_path / "gh.log"
+    gh = tmp_path / "gh"
+    gh.write_text(
+        f"#!/bin/sh\n[ \"$2\" = list ] && {{ echo '{json.dumps(prs)}'; exit 0; }}\n"
+        f'echo "$*" >> {log}\n'
+    )
+    gh.chmod(0o755)
+    env = os.environ | {"PATH": f"{tmp_path}:{os.environ['PATH']}", "REPO": "o/r"}
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True)
+    assert done.returncode == 0, done.stderr
+    assert log.read_text().split("\n")[:-1] == [
+        "workflow run agent-fixer.yml --repo o/r -f branch=agent/issue-4-ingest"
+    ]

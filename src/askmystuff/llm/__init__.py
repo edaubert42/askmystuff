@@ -24,13 +24,18 @@ def configured_backend() -> str:
 
 
 def complete(
-    system: str, prompt: str, model: str | None = None, backend: str | None = None
+    system: str,
+    prompt: str,
+    model: str | None = None,
+    backend: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> Completion:
+    """Answer `prompt`. `max_output_tokens` caps the answer on `gemini`; `claude_cli` ignores it."""
     backend = backend or configured_backend()
     if backend == "claude_cli":
         return claude_cli.complete(system, prompt, model)
     if backend == "gemini":
-        return gemini.complete(system, prompt, model)
+        return gemini.complete(system, prompt, model, max_output_tokens)
     raise LLMError(f"unknown backend {backend!r}: use one of {', '.join(BACKENDS)}")
 
 

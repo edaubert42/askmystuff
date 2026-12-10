@@ -6,7 +6,7 @@ askmystuff also measures one question: **does a device manual still need RAG whe
 
 Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
 
-**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
 
 ## Why
 
@@ -78,15 +78,15 @@ The stages of `src/askmystuff/`. A stage with more than one file is a folder; ne
 ```text
 src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
-├── db/          Postgres connection, migrations, the devices, documents, chunks schema
+├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
-├── ingest/      planned: PDF pages to chunks and embeddings in the database
+├── ingest/      PDF pages to chunks and embeddings in the database: French pages, one chunk each
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
-├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
+├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question, the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         planned: FastAPI, POST /ask and the HTML page
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside
 └── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 
@@ -108,11 +108,11 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
 - [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI, with the devices, documents and chunks schema and its migrations
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
+- [x] Ingestion: each manual becomes one chunk per French page, with its section and its embedding
 - [x] Hybrid search: the 5 best chunks of a device's manual, vector and full-text fused by RRF
 - [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
 - [x] One Langfuse trace per question (`embed`, `search`, `model` spans, tokens and cost), off without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
-- [ ] Ingestion
-- [ ] `POST /ask` and the demo page
+- [x] `POST /ask` and the demo page: `uv run uvicorn askmystuff.api:app`, 10 questions per hour per client
 - [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
@@ -131,12 +131,17 @@ uv sync
 uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
 docker compose up -d --wait db       # the Postgres with pgvector; export DATABASE_URL from .env.example
 uv run python -m askmystuff.db migrate
+uv run python -m askmystuff.ingest   # chunks and embeds the manuals (needs GOOGLE_API_KEY)
 uv run pytest
 ```
 
 Tests marked `live` call the real model and are skipped unless `ASKMYSTUFF_LIVE=1`: `ASKMYSTUFF_LIVE=1 uv run pytest -m live` runs the prompt-injection cases with the backend of `ASKMYSTUFF_LLM`.
 
-`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `ingest [slug ...]` replaces the chunks of the manuals it is given (all by default), each in one transaction. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
+
+### The demo page
+
+`uv run uvicorn askmystuff.api:app` serves the page at `http://127.0.0.1:8000/`, with `GET /devices`, `POST /ask {device, question}` and `GET /health`. It needs a database that ingestion has filled and `GOOGLE_API_KEY` for the question's embedding.
 
 ### Use the manuals from Claude Code
 
@@ -147,6 +152,17 @@ claude mcp add askmystuff --env DATABASE_URL="$DATABASE_URL" --env GOOGLE_API_KE
 ```
 
 `search_manual` embeds the question with Google's embedding model, so it needs `GOOGLE_API_KEY`, and a database that ingestion has filled.
+
+## Deploy
+
+Railway builds the `Dockerfile` from `main` (`railway.json`) and checks `/health`. The container applies the migrations, then starts uvicorn on `$PORT`. Set these variables on the service:
+
+- `DATABASE_URL`: the Postgres with pgvector, filled by `ingest`
+- `GOOGLE_API_KEY`: answers and embeddings
+- `ASKMYSTUFF_LLM=gemini`
+- `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`: optional, nothing is traced without them
+
+Locally: `docker build -t askmystuff . && docker run --network host -e DATABASE_URL -e PORT=8000 askmystuff`.
 
 ## How it is built
 

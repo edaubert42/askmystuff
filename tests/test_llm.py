@@ -371,6 +371,20 @@ def test_embed_checks_the_number_of_vectors_returned(http: FakeHttp):
         llm.embed(["a", "b"], "query")
 
 
+# --- max_output_tokens: the cap on one answer --------------------------------------------------
+
+
+def test_gemini_caps_the_output_tokens_when_asked(http: FakeHttp, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    http.replies.append(gemini_reply())
+    llm.complete("system", "prompt", max_output_tokens=300)
+    llm.complete("system", "prompt")
+
+    capped, uncapped = (call[2] for call in http.calls)
+    assert capped["generationConfig"] == {"maxOutputTokens": 300}
+    assert "generationConfig" not in uncapped
+
+
 # --- the real services: skipped when not available -------------------------------------------
 
 

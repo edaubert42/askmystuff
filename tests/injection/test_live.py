@@ -37,9 +37,14 @@ def systems(manuals: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     real = llm.complete
 
-    def recording(system: str, prompt: str, model: str | None = None) -> Completion:
+    def recording(
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> Completion:
         seen.append(system)
-        return real(system, prompt, model)
+        return real(system, prompt, model, max_output_tokens=max_output_tokens)
 
     monkeypatch.setattr(llm, "complete", recording)
     return seen

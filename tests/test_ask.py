@@ -54,10 +54,18 @@ class FakeModel:
         self.reply = "Rechargez [printer p.1]."
         self.prompts: list[tuple[str, str]] = []
         self.embedded: list[list[str]] = []
+        self.caps: list[int | None] = []
 
-    def complete(self, system: str, prompt: str, model: str | None = None) -> Completion:
+    def complete(
+        self,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> Completion:
         time.sleep(MODEL_S)
         self.prompts.append((system, prompt))
+        self.caps.append(max_output_tokens)
         return Completion(self.reply, 1200, 80, 0.0042, MODEL_S, "fake-model")
 
     def embed(self, texts: list[str], task: str) -> list[list[float]]:
@@ -108,6 +116,13 @@ def test_full_mode_puts_every_chunk_in_page_order_without_retrieval(fake: FakeMo
     assert fake.embedded == []
     assert fake.pages == [1, 2, 3, 4, 5, 6, 7, 8]
     assert "Page 8 imprimante" in fake.prompt
+
+
+def test_the_output_cap_reaches_the_model(fake: FakeModel) -> None:
+    ask("printer", QUESTION)
+    ask("printer", QUESTION, max_output_tokens=400)
+
+    assert fake.caps == [None, 400]
 
 
 # --- criterion 2: the system prompt ---------------------------------------------------------------

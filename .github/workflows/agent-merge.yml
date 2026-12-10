@@ -1,20 +1,25 @@
 # Merges an agent PR once CI and the reviewer agree, then starts the coder on the issues it
 # unblocked (docs/adr/0001-auto-merge.md). A merge made with GITHUB_TOKEN fires no workflow,
 # so agent-unblock.yml would not run: this job does its work.
-# A PR that changes .github/ waits for the owner (tools/merge_ready.py).
+# A PR that changes .github/ waits for the owner (tools/merge_ready.py). A ready PR in
+# conflict with main goes to the fixer, which merges main; a refused merge fails the job.
 name: Agent merge
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only, never the PR's
     workflows: [CI, Agent reviewer, PR description]
     types: [completed]
+  # GitHub runs no CI on a PR in conflict with main, so no other event would ever wake it up.
+  schedule:
+    - cron: "*/30 * * * *" # shortcut: a PR the fixer cannot resolve is retried every 30 min
 
 permissions: {}
 
 jobs:
   merge:
     if: >-
-      github.event.workflow_run.event == 'pull_request'
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
       && startsWith(github.event.workflow_run.head_branch, 'agent/')
       && github.event.workflow_run.head_repository.full_name == github.repository
@@ -36,9 +41,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # `for x in $(cmd)` would hide a failed merge: keep the exit code.
         run: |
-          for issue in $(python3 tools/merge_ready.py "$BRANCH"); do
+          code=0
+          merged=$(python3 tools/merge_ready.py "$BRANCH") || code=$?
+          if [ "$code" -eq 2 ]; then
+            gh workflow run agent-fixer.yml -f branch="$BRANCH"
+            exit 0
+          fi
+          [ "$code" -eq 0 ] || exit "$code"
+          for issue in $merged; do
             for next in $(python3 tools/blockers.py unblocked "$issue"); do
               gh workflow run agent-coder.yml -f issue="$next"
             done
           done
+
+  sweep:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # gh workflow run, to start the fixer
+      pull-requests: read
+    steps:
+      - name: Hand every agent PR in conflict with main to the fixer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr list --repo "$REPO" --state open --json headRefName,mergeable \
+            | jq -r '.[] | select(.mergeable == "CONFLICTING" and (.headRefName | startswith("agent/"))) | .headRefName' \
+            | while read -r branch; do
+                gh workflow run agent-fixer.yml --repo "$REPO" -f branch="$branch"
+              done

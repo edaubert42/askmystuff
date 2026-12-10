@@ -34,7 +34,13 @@ class Recorder:
         self.script = list(script)
         self.calls: list[tuple[str, str]] = []
 
-    def complete(self, system: str, prompt: str, model: str | None = None) -> Completion:
+    def complete(
+        self,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> Completion:
         self.calls.append((system, prompt))
         return Completion(self.script[len(self.calls) - 1], 10, 1, 0.0, 0.0, "fake-model")
 

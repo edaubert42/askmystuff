@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>askmystuff</title>
+<!-- Target mock-up of the demo page: static, every number is made up.
+     States: #empty #loading #answer #refused #ambiguous; ?ragga opens the music preview. ?still stops the animations (screenshots). -->
+<style>
+  :root {
+    --paper: #0a0c0b; --grid: #1a1f1c; --ink: #e4ece7; --muted: #7b8a82; --line: #222a26; --card: #0e1210;
+    --accent: #3ee08f; --accent-soft: #11291c; --accent-ink: #74f2b0; --on-accent: #04140b;
+    --shadow: 0 0 0 1px #ffffff05, 0 30px 60px -30px #000;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    font: 16px/1.55 var(--sans); color: var(--ink); background-color: var(--paper);
+    background-image: radial-gradient(800px 380px at 50% -140px, #3ee08f22, transparent 70%),
+      radial-gradient(var(--grid) 1px, transparent 1.2px);
+    background-size: auto, 22px 22px;
+  }
+  svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .wrap { width: 100%; max-width: 820px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; max-width: 1120px;
+    width: 100%; margin: 0 auto; padding: 22px 24px; }
+  .mark { display: flex; align-items: center; gap: 10px; font: 600 15px var(--mono); }
+  .mark b { width: 22px; height: 22px; border-radius: 6px; background: var(--ink); color: var(--paper);
+    display: grid; place-items: center; font-size: 12px; }
+  nav { display: flex; gap: 22px; font-size: 14px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  main { flex: 1; }
+  .label { font: 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+    margin: 0 0 10px; font-weight: 400; }
+
+  /* hero */
+  .hero { text-align: center; padding: 9vh 0 34px; }
+  .eyebrow { display: inline-flex; gap: 10px; align-items: center; font: 12px var(--mono); letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted); padding: 6px 12px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--card); }
+  .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px #3ee08f22; }
+  h1 { font: 700 clamp(2.2rem, 5.2vw, 3.7rem)/1.04 var(--sans); letter-spacing: -0.045em; margin: 22px -100px 16px; }
+  h1 em { font: italic 400 1em var(--mono); letter-spacing: -0.06em; color: var(--accent); }
+  abbr { text-decoration: none; cursor: help; }
+  .lede { color: var(--muted); font-size: 1.08rem; max-width: 34em; margin: 0 auto; }
+
+  /* question */
+  .ask { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; box-shadow: var(--shadow); padding: 10px 10px 10px 26px; }
+  .ask:focus-within { border-color: var(--accent); }
+  .ask .q { width: 100%; border: 0; outline: 0; background: none; color: var(--ink); font: 1.25rem/1.4 var(--sans); padding: 14px 0; }
+  .ask .q::placeholder { color: var(--muted); }
+  .send { flex: none; width: 48px; height: 48px; border-radius: 10px; border: 0; background: var(--accent);
+    color: var(--on-accent); display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 24px -4px var(--accent); }
+  .send svg { width: 20px; height: 20px; stroke-width: 2; }
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 18px 0 0; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; font: 13px var(--mono); color: var(--ink); padding: 7px 13px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+  .chip svg { width: 16px; height: 16px; color: var(--muted); }
+  .chip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+  .chip[aria-pressed=true] svg { color: var(--accent); }
+
+  /* rag against the whole manual, from the reference run */
+  .race { max-width: 600px; margin: 30px auto 0; font: 12px var(--mono); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 18px 10px; }
+  .race-title { color: var(--ink); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+  .lane { display: grid; grid-template-columns: 170px 1fr 110px; align-items: center; gap: 14px; padding: 5px 0; }
+  .who, .num { color: var(--ink); font-size: 13px; } .num { text-align: right; }
+  .who small, .num small { display: block; color: var(--muted); font-size: 11px; }
+  .me .who { color: var(--accent-ink); }
+  .track { height: 6px; border-radius: 6px; background: var(--grid); overflow: hidden; }
+  .track i { display: block; height: 100%; border-radius: 6px; }
+  .slow { width: 100%; background: var(--muted); opacity: .55; animation: run 3.8s linear both; }
+  .fast { width: 5%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: run .19s linear both; }
+  @keyframes run { from { width: 0; } }
+  .race-note { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; text-decoration: none; }
+  .race-note:hover { color: var(--ink); }
+
+  .try { margin: 34px auto 0; max-width: 600px; }
+  .try a { display: flex; align-items: center; gap: 12px; padding: 12px 4px; color: var(--ink); text-decoration: none;
+    border-top: 1px solid var(--line); }
+  .try a:last-child { border-bottom: 1px solid var(--line); }
+  .try a svg { color: var(--muted); }
+  .try a span { flex: 1; }
+  .try a small { font: 12px var(--mono); color: var(--muted); }
+  .try a:hover span { color: var(--accent-ink); }
+
+  /* after a question */
+  .compact { padding-top: 5vh; }
+  .detected { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 4px 0; font-size: 14px; color: var(--muted); }
+  .detected .tag { display: inline-flex; align-items: center; gap: 7px; font: 13px var(--mono); color: var(--ink);
+    background: var(--accent-soft); border-radius: 8px; padding: 4px 12px 4px 9px; }
+  .detected .tag svg { width: 16px; height: 16px; color: var(--accent-ink); }
+  .detected button { font: inherit; color: var(--muted); background: none; border: 0; text-decoration: underline;
+    text-underline-offset: 3px; cursor: pointer; padding: 0; }
+  .card { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 24px 28px 20px; }
+  .card .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .card .head .label { margin: 0; }
+  .card p { margin: 0 0 14px; font-size: 1.06rem; line-height: 1.7; }
+  .cite { display: inline-block; font: 12px/1 var(--mono); color: var(--accent-ink); background: var(--accent-soft);
+    padding: 4px 7px; border-radius: 6px; text-decoration: none; vertical-align: 2px; margin-left: 2px; }
+  .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; margin-top: 4px;
+    border-top: 1px dashed var(--line); }
+  .sources .label { margin: 0 6px 0 0; }
+  .src { display: inline-flex; align-items: center; gap: 6px; font: 13px var(--mono); color: var(--ink); text-decoration: none;
+    padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; }
+  .src svg { width: 13px; height: 13px; color: var(--muted); }
+  .src:hover { border-color: var(--accent); color: var(--accent-ink); }
+
+  /* one box per stage of the question, from Answer.timings and the completion */
+  .trace { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 10px; margin-top: 16px; font: 12px var(--mono); color: var(--muted); }
+  .trace div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .trace b { display: block; color: var(--ink); font-weight: 500; font-size: 13px; }
+  .trace i { display: block; height: 3px; margin-top: 7px; border-radius: 3px; background: var(--accent); }
+  .trace .cost { display: flex; flex-direction: column; justify-content: center; text-align: right; border-color: transparent; }
+  .trace .wait b { color: var(--muted); }
+  .trace .now { border-color: var(--accent); } .trace .now i { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .skel { height: 14px; border-radius: 6px; background: var(--grid); margin: 10px 0; animation: pulse 1.2s ease-in-out infinite; }
+
+  .card.refused { background: transparent; box-shadow: none; border: 1.5px dashed var(--line); text-align: center; padding: 34px 28px 20px; }
+  .card.refused .ico { width: 44px; height: 44px; margin: 0 auto 12px; border-radius: 10px; display: grid; place-items: center;
+    background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+  .card h3 { font: 600 1.7rem/1.2 var(--sans); letter-spacing: -0.02em; margin: 0 0 8px; }
+  .card.refused p, .card.pick p { color: var(--muted); }
+  .card.refused p { max-width: 30em; margin: 0 auto 6px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 6px; }
+  .opt { display: flex; align-items: center; gap: 14px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+    padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+  .opt:hover { border-color: var(--accent); }
+  .opt .ic { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); }
+  .opt .ic svg { width: 22px; height: 22px; }
+  .opt b { display: block; font-weight: 600; }
+  .opt small { color: var(--muted); font-size: 13px; }
+
+  footer { text-align: center; font-size: 13px; color: var(--muted); padding: 40px 24px 26px; }
+  footer a { color: inherit; }
+  footer span { margin: 0 8px; opacity: 0.5; }
+
+
+
+  /* ragga mode: an easter egg in the header; the Spotify embed (a 30 s preview) loads only on click */
+  header { position: relative; }
+  nav { align-items: center; }
+  .ragga { display: inline-flex; align-items: center; gap: 9px; font: 12px var(--mono); color: var(--ink); cursor: pointer;
+    padding: 6px 8px 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .ragga:hover, .ragga[aria-expanded=true] { border-color: var(--accent); }
+  .ragga .eq { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+  .ragga .eq i { width: 3px; height: 35%; background: var(--accent); border-radius: 1px; }
+  .ragga .eq i:nth-child(2) { height: 70%; }
+  .ragga .pl { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+  .ragga .pl svg { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+  .ragga[aria-expanded=true] .eq i { animation: eq .8s ease-in-out infinite alternate; }
+  .ragga[aria-expanded=true] .eq i:nth-child(2) { animation-delay: -.3s; } .ragga[aria-expanded=true] .eq i:nth-child(3) { animation-delay: -.55s; }
+  @keyframes eq { from { height: 20%; } to { height: 100%; } }
+  .tune { position: absolute; z-index: 5; top: 64px; right: 24px; width: 320px; padding: 10px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font: 11px var(--mono); color: var(--muted); }
+  .tune[hidden] { display: none; }
+  .tune .embed { height: 80px; border-radius: 10px; background: #000; border: 1px solid var(--line); display: grid; place-items: center; }
+  .tune p { margin: 8px 2px 0; }
+  @media (max-width: 560px) { .ragga .long { display: none; } .tune { left: 12px; right: 12px; width: auto; } }
+
+  .state { display: none; }
+  .still * { animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  @media (max-width: 560px) {
+    nav a:first-child { display: none; }
+    .hero { padding-top: 5vh; }
+    h1 { margin: 22px 0 16px; }
+    .ask { padding: 8px 8px 8px 18px; } .ask .q { font-size: 1.08rem; }
+    .card { padding: 20px 20px 16px; }
+    .opts, .trace { grid-template-columns: 1fr 1fr; }
+    .lane { grid-template-columns: 1fr 96px; } .track { grid-column: 1 / -1; order: 3; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="auto" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="tv" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="12.5" rx="1.5"/><path d="M8 20.5h8M12 17v3.5"/></symbol>
+  <symbol id="soundbar" viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="6" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="5"/><circle cx="12" cy="13" r="3.2"/><path d="M12 7h.01"/></symbol>
+  <symbol id="headphones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.8"/></symbol>
+  <symbol id="printer" viewBox="0 0 24 24"><path d="M7 8V3.5h10V8"/><rect x="3" y="8" width="18" height="8.5" rx="2"/><rect x="7" y="13.5" width="10" height="7" rx="1"/></symbol>
+  <symbol id="car" viewBox="0 0 24 24"><path d="M5 16.5h14M3.5 16.5V12l2.2-5h12.6l2.2 5v4.5"/><path d="M3.5 12h17"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="nobook" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 21H20"/><path d="M9.5 8.5l5 5M14.5 8.5l-5 5"/></symbol>
+</svg>
+
+<header>
+  <div class="mark"><b>a</b>askmystuff</div>
+  <nav><a href="#">RAG ou manuel entier : les résultats</a><a href="#">GitHub</a>
+    <button class="ragga" type="button" aria-expanded="false" aria-controls="tune" aria-label="Écouter un extrait : Selah Sue, Raggamuffin">
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="txt"><span class="long">RAG… </span>ragga ?</span>
+      <span class="pl" aria-hidden="true"><svg class="i"><use href="#play"/></svg></span>
+    </button></nav>
+  <div class="tune" id="tune" hidden><div class="embed">lecteur Spotify · extrait de 30 s</div><p>Selah Sue · Raggamuffin</p></div>
+</header>
+
+<main>
+  <section class="state wrap" id="empty">
+    <div class="hero">
+      <span class="eyebrow"><i></i>8 manuels constructeur · recherche hybride · Gemini</span>
+      <h1><abbr title="Read The F*** Manual">RTFM</abbr> ? Plus besoin.<br><em>Posez la question.</em></h1>
+      <p class="lede">Un LLM peut lire un manuel entier d’un coup. Le RAG n’en lit que les 5 bons passages. askmystuff compare les deux sur 8 vrais manuels : justesse, vitesse, coût.</p>
+    </div>
+    <form class="ask">
+      <input class="q" placeholder="Ex. : que veut dire le voyant orange qui clignote ?" aria-label="Votre question">
+      <button class="send" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+    </form>
+    <div class="chips" role="group" aria-label="Appareil">
+      <button class="chip" aria-pressed="true"><svg class="i"><use href="#auto"/></svg>Auto</button>
+      <button class="chip"><svg class="i"><use href="#phone"/></svg>Téléphone</button>
+      <button class="chip"><svg class="i"><use href="#laptop"/></svg>Portable</button>
+      <button class="chip"><svg class="i"><use href="#tv"/></svg>TV</button>
+      <button class="chip"><svg class="i"><use href="#soundbar"/></svg>Barre de son</button>
+      <button class="chip"><svg class="i"><use href="#speaker"/></svg>Enceinte</button>
+      <button class="chip"><svg class="i"><use href="#headphones"/></svg>Casque</button>
+      <button class="chip"><svg class="i"><use href="#printer"/></svg>Imprimante</button>
+      <button class="chip"><svg class="i"><use href="#car"/></svg>Voiture</button>
+    </div>
+    <div class="race" aria-label="Même question, deux méthodes">
+      <div class="race-title">Même question, deux méthodes</div>
+      <div class="lane"><span class="who">LLM + manuel entier<small>312 pages dans le prompt</small></span><span class="track"><i class="slow"></i></span><span class="num">38 s<small>0,09 $ · 88 %</small></span></div>
+      <div class="lane me"><span class="who">RAG<small>5 passages retrouvés</small></span><span class="track"><i class="fast"></i></span><span class="num">1,9 s<small>0,001 $ · 85 %</small></span></div>
+      <a class="race-note" href="#">Justesse jugée sur 40 questions de référence · voir le benchmark</a>
+    </div>
+    <div class="try">
+      <h2 class="label">Essayez</h2>
+      <a href="#"><svg class="i"><use href="#printer"/></svg><span>Le voyant d’encre clignote en orange, que faire ?</span><small>Epson ET-2830</small></a>
+      <a href="#"><svg class="i"><use href="#car"/></svg><span>Quelle pression de pneus pour le Duster chargé ?</span><small>Dacia Duster</small></a>
+      <a href="#"><svg class="i"><use href="#headphones"/></svg><span>Comment réinitialiser le casque ?</span><small>Bose QC Ultra</small></a>
+    </div>
+  </section>
+
+  <section class="state wrap compact" id="loading">
+    <form class="ask">
+      <input class="q" value="Le voyant d’encre clignote en orange, que faire ?" aria-label="Votre question">
+      <button class="send" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+    </form>
+    <div class="detected">Appareil détecté
+      <span class="tag"><svg class="i"><use href="#printer"/></svg>Imprimante · Epson EcoTank ET-2830</span>
+      <button type="button">Changer</button>
+    </div>
+    <article class="card" aria-busy="true">
+      <div class="head"><h2 class="label">Lecture du manuel…</h2><span class="label">RAG</span></div>
+      <div class="skel" style="width:92%"></div><div class="skel" style="width:78%"></div><div class="skel" style="width:60%"></div>
+      <div class="trace"><div>détection<b>0,4 s</b><i style="width:20%"></i></div><div>embed<b>38 ms</b><i style="width:4%"></i></div><div class="now">recherche hybride<b>…</b><i style="width:30%"></i></div><div class="wait">Gemini<b>en attente</b></div><div class="cost">coût<b>…</b></div></div>
+    </article>
+  </section>
+
+  <section class="state wrap compact" id="answer">
+    <form class="ask">
+      <input class="q" value="Le voyant d’encre clignote en orange, que faire ?" aria-label="Votre question">
+      <button class="send" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+    </form>
+    <div class="detected">Appareil détecté
+      <span class="tag"><svg class="i"><use href="#printer"/></svg>Imprimante · Epson EcoTank ET-2830</span>
+      <button type="button">Changer</button>
+    </div>
+    <article class="card">
+      <div class="head"><h2 class="label">Réponse</h2><span class="label">RAG · 5 passages lus</span></div>
+      <p>Un voyant d’encre orange qui clignote signale qu’un réservoir est presque vide <a class="cite" href="#">p. 112</a>. Vérifiez le niveau dans la fenêtre du réservoir, puis remplissez avec une bouteille de la même couleur jusqu’au trait supérieur <a class="cite" href="#">p. 114</a>. Ensuite, maintenez le bouton d’encre enfoncé 3 secondes pour remettre le niveau à zéro <a class="cite" href="#">p. 115</a>.</p>
+      <div class="sources">
+        <span class="label">Dans le manuel</span>
+        <a class="src" href="#">p. 112<svg class="i"><use href="#ext"/></svg></a>
+        <a class="src" href="#">p. 114<svg class="i"><use href="#ext"/></svg></a>
+        <a class="src" href="#">p. 115<svg class="i"><use href="#ext"/></svg></a>
+      </div>
+      <div class="trace"><div>détection<b>0,4 s</b><i style="width:20%"></i></div><div>embed<b>38 ms</b><i style="width:4%"></i></div><div>recherche hybride<b>67 ms · 5 passages</b><i style="width:7%"></i></div><div>Gemini<b>1,9 s · 812 tokens</b><i style="width:100%"></i></div><div class="cost">coût<b>0,001 $</b></div></div>
+    </article>
+  </section>
+
+  <section class="state wrap compact" id="refused">
+    <form class="ask">
+      <input class="q" value="Quelle consommation sur autoroute à 130 km/h ?" aria-label="Votre question">
+      <button class="send" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+    </form>
+    <div class="detected">Appareil détecté
+      <span class="tag"><svg class="i"><use href="#car"/></svg>Voiture · Dacia Duster (2024)</span>
+      <button type="button">Changer</button>
+    </div>
+    <article class="card refused">
+      <div class="ico"><svg class="i"><use href="#nobook"/></svg></div>
+      <h3>Pas dans le manuel.</h3>
+      <p>Les 5 passages les plus proches du manuel du Dacia Duster ne répondent pas à cette question. askmystuff ne devine pas.</p>
+      <div class="trace"><div>détection<b>0,3 s</b><i style="width:23%"></i></div><div>embed<b>41 ms</b><i style="width:4%"></i></div><div>recherche hybride<b>57 ms · 5 passages</b><i style="width:5%"></i></div><div>Gemini<b>1,3 s · 9 tokens</b><i style="width:100%"></i></div><div class="cost">coût<b>0,001 $</b></div></div>
+    </article>
+  </section>
+
+  <section class="state wrap compact" id="ambiguous">
+    <form class="ask">
+      <input class="q" value="Comment activer le HDMI eARC ?" aria-label="Votre question">
+      <button class="send" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+    </form>
+    <article class="card pick">
+      <h3>De quel appareil parlez-vous ?</h3>
+      <p>Cette question peut concerner deux manuels. Choisissez-en un, la réponse suit.</p>
+      <div class="opts">
+        <button class="opt"><span class="ic"><svg class="i"><use href="#tv"/></svg></span><span><b>TV</b><small>Philips Ambilight TV 8501</small></span></button>
+        <button class="opt"><span class="ic"><svg class="i"><use href="#soundbar"/></svg></span><span><b>Barre de son</b><small>Philips TAB5201</small></span></button>
+      </div>
+    </article>
+  </section>
+</main>
+
+<footer>Les réponses sont générées : vérifiez dans le manuel.<span>·</span><a href="#">Code sur GitHub</a></footer>
+
+
+
+<script>
+  if (location.search.includes("still")) document.documentElement.classList.add("still");
+  const show = () => { for (const s of document.querySelectorAll(".state"))
+    s.style.display = "#" + s.id === (location.hash || "#empty") ? "block" : "none"; };
+  addEventListener("hashchange", show); show();
+  // ?ragga shows the player opened, as after the click
+  if (location.search.includes("ragga")) {
+    document.querySelector(".ragga").setAttribute("aria-expanded", "true");
+    document.querySelector(".ragga use").setAttribute("href", "#pause");
+    document.getElementById("tune").hidden = false;
+  }
+</script>
+</body>
+</html>
