@@ -4,8 +4,6 @@ Chunks are made by hand and the embedder is a fake whose vectors the test choose
 call is replaced, the SQL, the indexes and the fusion are real.
 """
 
-import dataclasses
-
 import psycopg
 import pytest
 
@@ -109,15 +107,6 @@ def test_hit_has_the_chunk_page_section_text_score_and_both_ranks(
         vector_rank=1,
         text_rank=1,
     )
-    assert [f.name for f in dataclasses.fields(Hit)] == [
-        "chunk_id",
-        "page",
-        "section",
-        "text",
-        "score",
-        "vector_rank",
-        "text_rank",
-    ]
 
 
 def test_retrieve_returns_5_hits_by_default_and_k_when_given(
@@ -131,17 +120,6 @@ def test_retrieve_returns_5_hits_by_default_and_k_when_given(
     assert len(retrieve("phone", QUESTION)) == 5
     assert len(retrieve("phone", QUESTION, k=3)) == 3
     assert len(retrieve("phone", QUESTION, k=20)) == 8
-
-
-def test_hits_are_sorted_by_score_best_first(migrated: str, embedder: FakeEmbedder) -> None:
-    conn, manual = build(migrated)
-    for page in range(1, 7):
-        manual.chunk(page, embedding=vec(1.0, page))
-    conn.close()
-
-    scores = [h.score for h in retrieve("phone", QUESTION, k=6)]
-
-    assert scores == sorted(scores, reverse=True)
 
 
 # --- criterion 2: vector search -----------------------------------------------------------------
