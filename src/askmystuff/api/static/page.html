@@ -10,6 +10,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="auto" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
   <symbol id="generic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
   <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
@@ -42,8 +43,10 @@
            placeholder="Ex. : que veut dire le voyant orange qui clignote ?" aria-label="Votre question">
     <button class="send" type="submit" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
   </form>
-  <div class="chips" id="devices" role="group" aria-label="Appareil"></div>
-  <div class="detected" id="detected" hidden>Appareil
+  <div class="chips" id="devices" role="group" aria-label="Appareil">
+    <button type="button" class="chip" data-slug="" aria-pressed="true"><svg class="i"><use href="#auto"/></svg>Auto</button>
+  </div>
+  <div class="detected" id="detected" hidden><span id="how">Appareil</span>
     <span class="tag" id="tag"></span>
     <button type="button" id="change">Changer</button>
   </div>

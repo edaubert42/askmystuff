@@ -83,7 +83,7 @@ src/askmystuff/
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      PDF pages to chunks and embeddings in the database: French pages, one chunk each
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
-├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question, the command line
+├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question (found when none is given, or the devices to choose from), the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside
@@ -113,6 +113,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
 - [x] One Langfuse trace per question (`embed`, `search`, `model` spans, tokens and cost), off without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
 - [x] `POST /ask` and the demo page: `uv run uvicorn askmystuff.api:app`, 10 questions per hour per client
+- [x] A question with no device chosen: the page's "Auto" finds the device, says which, and asks which one when the question fits several manuals
 - [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
@@ -138,7 +139,7 @@ uv run pytest
 
 ### The demo page
 
-`uv run uvicorn askmystuff.api:app` serves the page at `http://127.0.0.1:8000/`, with `GET /devices`, `POST /ask {device, question}` and `GET /health`. It needs a database that ingestion has filled and `GOOGLE_API_KEY` for the question's embedding.
+`uv run uvicorn askmystuff.api:app` serves the page at `http://127.0.0.1:8000/`, with `GET /devices`, `POST /ask {question, device?}` (without `device` it is detected, or `{choose: [slug, ...]}` comes back) and `GET /health`. It needs a database that ingestion has filled and `GOOGLE_API_KEY` for the question's embedding.
 
 ### Use the manuals from Claude Code
 

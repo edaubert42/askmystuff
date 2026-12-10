@@ -17,9 +17,11 @@ const input = document.getElementById("question");
 const chips = document.getElementById("devices");
 const detected = document.getElementById("detected");
 const tag = document.getElementById("tag");
+const how = document.getElementById("how");
 const out = document.getElementById("answer");
 let devices = [];
-let selected = null;
+let selected = null; // the slug of the chip picked; null is "Auto": the server finds the device
+let asked = ""; // the last question sent, asked again when another device is picked
 let sent = 0; // the question being waited for: an older reply is ignored
 
 function el(tag, className, text) {
@@ -41,19 +43,29 @@ function look(device) {
   return known ? { name: known[0], icon: known[1] } : { name: device.label, icon: "generic" };
 }
 
-function current() { return devices.find((d) => d.slug === selected); }
-
+// Pick a chip; Auto (null) forgets the device remembered.
 function select(slug) {
   selected = slug;
-  try { localStorage.setItem(KEY, slug); } catch (e) { /* private mode */ }
+  try {
+    if (slug) localStorage.setItem(KEY, slug); else localStorage.removeItem(KEY);
+  } catch (e) { /* private mode */ }
   for (const chip of chips.children) {
-    chip.setAttribute("aria-pressed", String(chip.dataset.slug === slug));
+    chip.setAttribute("aria-pressed", String(chip.dataset.slug === (slug || "")));
   }
-  const device = current();
-  if (device) {
-    tag.replaceChildren(icon(look(device).icon),
-      look(device).name + " · " + device.brand + " " + device.model);
-  }
+}
+
+// A chip clicked after "Changer" asks the last question again with that device.
+function pick(slug) {
+  select(slug);
+  if (document.body.classList.contains("picking") && asked) ask(asked, slug);
+}
+
+// "Appareil détecté" when the server found the device, "Appareil" when it was picked.
+function showDevice(device, found) {
+  how.textContent = found ? "Appareil détecté" : "Appareil";
+  tag.replaceChildren(icon(look(device).icon),
+    look(device).name + " · " + device.brand + " " + device.model);
+  detected.hidden = false;
 }
 
 function show(card) { out.replaceChildren(card); }
@@ -78,7 +90,9 @@ function trace(a) {
   const t = a.timings;
   const share = (s) => (t.total_s > 0 ? Math.min(100, (100 * s) / t.total_s) : 0);
   const tokens = a.input_tokens + a.output_tokens;
-  const node = el("div", "trace");
+  const detection = t.detect_s > 0; // the device was not given
+  const node = el("div", detection ? "trace detecting" : "trace");
+  if (detection) node.append(box("détection", seconds(t.detect_s), share(t.detect_s)));
   node.append(
     box("embed", seconds(t.embed_s), share(t.embed_s)),
     box("recherche hybride", seconds(t.search_s) + " · " + PASSAGES + " passages", share(t.search_s)),
@@ -87,9 +101,11 @@ function trace(a) {
   return node;
 }
 
-function waiting() {
-  const node = el("div", "trace");
-  node.append(box("embed", "…", null, "now"), box("recherche hybride", "…", null, "wait"),
+function waiting(auto) {
+  const node = el("div", auto ? "trace detecting" : "trace");
+  if (auto) node.append(box("détection", "…", null, "now"));
+  node.append(box("embed", "…", null, auto ? "wait" : "now"),
+    box("recherche hybride", "…", null, "wait"),
     box("modèle", "en attente", null, "wait"), box("coût", "…", null, "cost"));
   return node;
 }
@@ -148,18 +164,43 @@ function refusedCard(a, device) {
   return card;
 }
 
-function loadingCard() {
+// The question fits several manuels, or none was recognised: one card per device to pick from.
+function pickCard(slugs, question) {
+  const options = slugs.map((s) => devices.find((d) => d.slug === s)).filter(Boolean);
+  const intro = options.length === 2 ? "Cette question peut concerner deux manuels."
+    : options.length < devices.length ? "Cette question peut concerner plusieurs manuels."
+    : "L’appareil n’a pas été reconnu.";
+  const card = el("article", "card pick");
+  const opts = el("div", "opts");
+  for (const d of options) {
+    const button = el("button", "opt");
+    button.type = "button";
+    const ic = el("span", "ic");
+    ic.append(icon(look(d).icon));
+    const name = el("span");
+    name.append(el("b", "", look(d).name), el("small", "", d.brand + " " + d.model));
+    button.append(ic, name);
+    button.addEventListener("click", () => ask(question, d.slug));
+    opts.append(button);
+  }
+  card.append(el("h3", "", "De quel appareil parlez-vous ?"),
+    el("p", "", intro + " Choisissez-en un, la réponse suit."), opts);
+  return card;
+}
+
+function loadingCard(auto) {
   const card = el("article", "card");
   card.setAttribute("aria-busy", "true");
   const head = el("div", "head");
-  head.append(el("h2", "label", "Lecture du manuel…"), el("span", "label", "RAG"));
+  head.append(el("h2", "label", auto ? "Recherche de l’appareil…" : "Lecture du manuel…"),
+    el("span", "label", "RAG"));
   card.append(head);
   for (const width of ["92%", "78%", "60%"]) {
     const line = el("div", "skel");
     line.style.width = width;
     card.append(line);
   }
-  card.append(waiting());
+  card.append(waiting(auto));
   return card;
 }
 
@@ -183,13 +224,55 @@ async function loadDevices() {
     chip.type = "button";
     chip.dataset.slug = d.slug;
     chip.append(icon(look(d).icon), look(d).name);
-    chip.addEventListener("click", () => select(d.slug));
+    chip.addEventListener("click", () => pick(d.slug));
     chips.append(chip);
   }
   let last = null;
   try { last = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
-  const first = devices.find((d) => d.slug === last) || devices[0];
-  if (first) select(first.slug);
+  const remembered = devices.find((d) => d.slug === last);
+  select(remembered ? remembered.slug : null);
+}
+
+chips.firstElementChild.addEventListener("click", () => pick(null)); // the Auto chip
+
+// Ask `question`; `slug` null lets the server find the device. A reply that is no longer the
+// latest question's is ignored.
+async function ask(question, slug) {
+  asked = question;
+  const mine = ++sent;
+  document.body.classList.add("asked");
+  document.body.classList.remove("picking");
+  const chosen = devices.find((d) => d.slug === slug);
+  if (chosen) showDevice(chosen, false); else detected.hidden = true;
+  show(loadingCard(!slug));
+  const reply = (card, found) => {
+    if (mine !== sent) return;
+    if (found) showDevice(found, !slug);
+    show(card);
+  };
+  try {
+    const response = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(slug ? { device: slug, question } : { question }),
+    });
+    if (response.status === 429) {
+      reply(failure("10 questions par heure : réessayez plus tard."));
+    } else if (!response.ok) {
+      reply(failure("Pas de réponse cette fois (" + response.status + "). Réessayez."));
+    } else {
+      const a = await response.json();
+      if (a.choose) {
+        reply(pickCard(a.choose, question));
+      } else {
+        const device = devices.find((d) => d.slug === a.device)
+          || { slug: a.device, label: a.device, brand: "", model: "", url: "#" };
+        reply(a.refused ? refusedCard(a, device) : answerCard(a, device), device);
+      }
+    }
+  } catch (e) {
+    reply(failure("Pas de réponse cette fois. Réessayez."));
+  }
 }
 
 for (const button of document.querySelectorAll(".try button")) {
@@ -206,34 +289,10 @@ document.getElementById("change").addEventListener("click", () => {
   if (chip) chip.focus();
 });
 
-form.addEventListener("submit", async (event) => {
+form.addEventListener("submit", (event) => {
   event.preventDefault();
   const question = input.value.trim();
-  const device = current();
-  if (!question || !device) return;
-  const mine = ++sent;
-  document.body.classList.add("asked");
-  document.body.classList.remove("picking");
-  detected.hidden = false;
-  show(loadingCard());
-  const reply = (card) => { if (mine === sent) show(card); };
-  try {
-    const response = await fetch("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device: device.slug, question }),
-    });
-    if (response.status === 429) {
-      reply(failure("10 questions par heure : réessayez plus tard."));
-    } else if (!response.ok) {
-      reply(failure("Pas de réponse cette fois (" + response.status + "). Réessayez."));
-    } else {
-      const a = await response.json();
-      reply(a.refused ? refusedCard(a, device) : answerCard(a, device));
-    }
-  } catch (e) {
-    reply(failure("Pas de réponse cette fois. Réessayez."));
-  }
+  if (question) ask(question, selected);
 });
 
 loadDevices();
