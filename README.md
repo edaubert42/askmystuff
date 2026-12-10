@@ -6,7 +6,7 @@ askmystuff also measures one question: **does a device manual still need RAG whe
 
 Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
 
-**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
 
 ## Why
 
@@ -149,6 +149,17 @@ claude mcp add askmystuff --env DATABASE_URL="$DATABASE_URL" --env GOOGLE_API_KE
 ```
 
 `search_manual` embeds the question with Google's embedding model, so it needs `GOOGLE_API_KEY`, and a database that ingestion has filled.
+
+## Deploy
+
+Railway builds the `Dockerfile` from `main` (`railway.json`) and checks `/health`. The container applies the migrations, then starts uvicorn on `$PORT`. Set these variables on the service:
+
+- `DATABASE_URL`: the Postgres with pgvector, filled by `ingest`
+- `GOOGLE_API_KEY`: answers and embeddings
+- `ASKMYSTUFF_LLM=gemini`
+- `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`: optional, nothing is traced without them
+
+Locally: `docker build -t askmystuff . && docker run --network host -e DATABASE_URL -e PORT=8000 askmystuff`.
 
 ## How it is built
 
