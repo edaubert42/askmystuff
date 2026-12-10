@@ -33,6 +33,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
+      # The layout of the README: file and folder caps, then which stage may import which.
+      - run: python3 tools/structure.py
+      - run: uv run lint-imports
       - run: uv run pytest
       # Workflows run agents with write access: check their syntax and their security.
       - run: uv run actionlint
