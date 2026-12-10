@@ -83,7 +83,7 @@ src/askmystuff/
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
-├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
+├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question, the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         planned: FastAPI, POST /ask and the HTML page

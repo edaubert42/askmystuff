@@ -147,7 +147,7 @@ def test_the_system_prompt_is_the_detection_prompt_module(fake: FakeModel) -> No
 
     system, _ = fake.prompts[-1]
     assert system == detect_prompt.SYSTEM
-    assert detect_prompt.RULES
+    assert len(detect_prompt.RULES) > 0
     for rule in detect_prompt.RULES:
         assert rule.text in system
         assert rule.why.strip() and "\n" not in rule.why  # one line saying why
