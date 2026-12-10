@@ -5,7 +5,7 @@ import subprocess
 import time
 from typing import Any
 
-from askmystuff.llm.completion import Completion, LLMError
+from askmystuff.llm.completion import Completion, LLMError, failure
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 TIMEOUT_S = 600
@@ -40,12 +40,14 @@ def complete(system: str, prompt: str, model: str | None = None) -> Completion:
     done = _run(args, input=prompt)
     latency_s = time.perf_counter() - start
     if done.returncode != 0:
-        raise LLMError(f"claude CLI exited with {done.returncode}: {done.stderr.strip()}")
+        # The CLI may print its error as a JSON result on stdout, and little on stderr.
+        detail = f"{done.stderr.strip()} {done.stdout.strip()}".strip()
+        raise failure(f"claude CLI exited with {done.returncode}: {detail}")
     try:
         reply: dict[str, Any] = json.loads(done.stdout)
         text = str(reply["result"])
         if reply.get("is_error"):
-            raise LLMError(f"claude CLI failed: {text}")
+            raise failure(f"claude CLI failed: {text}")
         usage: dict[str, int] = reply["usage"]
         # The whole prompt counts, cached or not.
         input_tokens = (

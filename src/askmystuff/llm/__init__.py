@@ -8,9 +8,17 @@
 import os
 
 from askmystuff.llm import claude_cli, gemini
-from askmystuff.llm.completion import Completion, LLMError
+from askmystuff.llm.completion import Completion, ContextOverflow, LLMError
 
-__all__ = ["BACKENDS", "Completion", "LLMError", "complete", "configured_backend", "embed"]
+__all__ = [
+    "BACKENDS",
+    "Completion",
+    "ContextOverflow",
+    "LLMError",
+    "complete",
+    "configured_backend",
+    "embed",
+]
 
 BACKENDS = ("claude_cli", "gemini")
 
