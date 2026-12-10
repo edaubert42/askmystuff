@@ -143,6 +143,21 @@ def test_documents_columns(migrated: str) -> None:
     }
 
 
+def test_user_devices_links_a_user_to_a_device_once_and_goes_with_the_device(
+    migrated: str,
+) -> None:
+    assert set(columns(migrated, "user_devices")) == {"user_id", "device_id"}
+    with psycopg.connect(migrated) as conn:
+        device = add_device(conn)
+        conn.execute("INSERT INTO user_devices VALUES ('alice', %s)", (device,))
+        conn.commit()
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute("INSERT INTO user_devices VALUES ('alice', %s)", (device,))
+        conn.rollback()
+        conn.execute("DELETE FROM devices WHERE id = %s", (device,))
+        assert conn.execute("SELECT count(*) FROM user_devices").fetchone() == (0,)
+
+
 def test_chunks_columns_with_a_768_dimension_embedding(migrated: str) -> None:
     cols = columns(migrated, "chunks")
     assert set(cols) == {"id", "document_id", "page", "section", "text", "embedding", "tsv"}
