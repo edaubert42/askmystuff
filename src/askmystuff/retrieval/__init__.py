@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from askmystuff import db, llm
 
-__all__ = ["Chunk", "Hit", "manual", "retrieve", "search"]
+__all__ = ["LIST_SIZE", "Chunk", "Hit", "manual", "retrieve", "search"]
 
 LIST_SIZE = 50  # chunks kept from each of the two searches
 RRF_K = 60
