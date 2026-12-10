@@ -13,6 +13,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "actionlint-py>=1.7.12.25",
+    "import-linter>=2.17",
     "pyright",
     "pytest",
     "pyyaml>=6.0.4",
@@ -33,7 +34,29 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415"]
+
+# The layers of the README's Layout section: a stage imports only the lines below it, and stages
+# on one line do not import each other. Stages in brackets are planned and may not exist yet.
+[tool.importlinter]
+root_package = "askmystuff"
+
+[[tool.importlinter.contracts]]
+name = "Stages import only the layers below them"
+type = "layers"
+containers = ["askmystuff"]
+layers = [
+    "(api) | (eval)",
+    "(ask) | (agent) | (mcp)",
+    "(retrieval) | (ingest)",
+    "(db) | llm | fetch",
+    "(tracing)",
+]
+
+[[tool.importlinter.contracts]]
+name = "No import cycle between the modules of a package"
+type = "acyclic_siblings"
+ancestors = ["askmystuff"]
 
 [tool.pyright]
 include = ["src", "tests", "tools"]
