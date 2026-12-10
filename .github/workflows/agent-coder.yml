@@ -81,6 +81,7 @@ jobs:
             --effort high
             --max-turns 120
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Agent,Task"
           prompt: |
             You are the coder agent of ${{ github.repository }}. Build issue #${{ steps.ready.outputs.issue }}.
 
@@ -142,6 +143,7 @@ jobs:
             --effort high
             --max-turns 40
             --allowedTools "Read,Write,Glob,Grep,Bash(gh issue view:*),Bash(gh issue comment:*)"
+            --disallowedTools "Agent,Task"
           prompt: |
             You are the answerer agent of ${{ github.repository }}. The coder stopped on issue #${{ steps.ready.outputs.issue }}
             with questions. Answer what the sources settle, so the coder can go on without the owner.

@@ -56,7 +56,7 @@ jobs:
             --max-turns 40
             --permission-mode default
             --allowedTools "Read,Glob,Grep"
-            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
+            --disallowedTools "Agent,Task,Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
             --json-schema '{"type":"object","required":["lessons"],"additionalProperties":false,"properties":{"lessons":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","proposes","title","mistake","build","criteria","evidence"],"properties":{"kind":{"type":"string"},"proposes":{"type":"string","enum":["rule","check"]},"title":{"type":"string"},"mistake":{"type":"string"},"build":{"type":"string"},"criteria":{"type":"array","minItems":1,"items":{"type":"string"}},"evidence":{"type":"array","minItems":1,"items":{"type":"integer"}}}}}}}'
           prompt: |
             You are the learner agent of ${{ github.repository }}. You turn the agents' recurring or obvious
