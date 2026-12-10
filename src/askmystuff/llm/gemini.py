@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from askmystuff.llm.completion import Completion, LLMError
+from askmystuff.llm.completion import Completion, LLMError, failure
 from askmystuff.llm.prices import cost_usd, price_of
 
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -59,7 +59,7 @@ def _call(path: str, body: dict[str, Any]) -> dict[str, Any]:
             if retryable and attempt == 1:
                 _sleep(RETRY_DELAY_S)
                 continue
-            raise LLMError(f"Gemini API failed with {error}") from error
+            raise failure(f"Gemini API failed with {error}") from error
     raise AssertionError("unreachable")  # pragma: no cover
 
 

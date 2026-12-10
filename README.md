@@ -87,7 +87,7 @@ src/askmystuff/
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
-└── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval; planned: the other metrics
+└── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the benchmark of rag against full and its table
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -117,6 +117,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [x] 35 reference questions in `eval/questions.jsonl` (5 per device; the car's 5 wait for a manual a runner can download) and the 15 of CI in `eval/ci_subset.txt`; `uv run python -m askmystuff.eval.check_questions` checks each quote on its page
 - [x] `uv run python -m askmystuff.eval.retrieval [--subset ci]`: recall@5 overall and per question type, for the hybrid, vector-only and full-text-only searches, written to `eval/results/<date>-retrieval.json` and `.md` (needs ingested manuals)
+- [x] `uv run python -m askmystuff.eval.run --mode rag --mode full [--subset ci] [--compare EARLIER.jsonl]`: asks every question, judges it, writes `eval/results/<date>-<backend>.jsonl` and the table next to it (correctness, faithfulness, correct refusals, recall@5, latency, cost; a manual too long for `full` is `context_overflow`); `--compare` prints the differences and exits 1 when recall@5 or correct refusals dropped (needs ingested manuals)
 - [ ] The reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`

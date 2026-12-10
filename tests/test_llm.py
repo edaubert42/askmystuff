@@ -260,6 +260,38 @@ def test_gemini_does_not_retry_a_client_error(monkeypatch: pytest.MonkeyPatch, h
     assert len(http.calls) == 1
 
 
+# --- a prompt too long for the context ---------------------------------------------------------
+
+
+def test_gemini_names_a_prompt_over_its_context_window(
+    monkeypatch: pytest.MonkeyPatch, http: FakeHttp
+):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    message = "The input token count (1200000) exceeds the maximum number of tokens allowed."
+    http.replies = [gemini.HttpError(400, message)]
+    with pytest.raises(llm.ContextOverflow, match="1200000"):
+        llm.complete("s", "p")
+    assert len(http.calls) == 1
+
+
+def test_claude_cli_names_a_prompt_over_its_context_window(monkeypatch: pytest.MonkeyPatch):
+    for fake in (FakeClaude(cli_json("Prompt is too long", is_error=True)), FakeClaude("", 1)):
+        monkeypatch.setattr(claude_cli, "_run", fake)
+        fake.stdout = fake.stdout or "Prompt is too long"
+        with pytest.raises(llm.ContextOverflow, match="too long"):
+            llm.complete("s", "p")
+
+
+def test_another_failure_is_an_llm_error_and_not_an_overflow(
+    monkeypatch: pytest.MonkeyPatch, http: FakeHttp
+):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    http.replies = [gemini.HttpError(400, "API key not valid")]
+    with pytest.raises(llm.LLMError) as error:
+        llm.complete("s", "p")
+    assert not isinstance(error.value, llm.ContextOverflow)
+
+
 # --- backend choice --------------------------------------------------------------------------
 
 
