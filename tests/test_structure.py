@@ -78,10 +78,11 @@ def package(tmp_path: Path) -> Path:
     (tmp_path / "askmystuff/ingest").mkdir()
     (tmp_path / "askmystuff/db").mkdir()
     (tmp_path / "askmystuff/retrieval").mkdir()
+    (tmp_path / "askmystuff/api").mkdir()
     (tmp_path / "askmystuff/eval").mkdir()
-    for init in ("", "tracing/", "llm/", "ingest/", "db/", "retrieval/", "eval/"):
+    for init in ("", "tracing/", "llm/", "ingest/", "db/", "retrieval/", "api/", "eval/"):
         (tmp_path / f"askmystuff/{init}__init__.py").write_text("")
-    # `eval`, `mcp_server`, `retrieval`, `db`, `fetch` and `llm` are not optional layers
+    # `api`, `eval`, `mcp_server`, `retrieval`, `db`, `fetch` and `llm` are not optional layers
     (tmp_path / "askmystuff/fetch.py").write_text("")
     (tmp_path / "askmystuff/mcp_server.py").write_text("")
     (tmp_path / "askmystuff/llm/core.py").write_text(_imports("tracing"))

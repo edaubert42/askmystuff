@@ -86,7 +86,7 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         planned: FastAPI, POST /ask and the HTML page
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, and the HTML page
 └── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 
@@ -112,7 +112,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] Hybrid search: the 5 best chunks of a device's manual, vector and full-text fused by RRF
 - [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
 - [x] One Langfuse trace per question (`embed`, `search`, `model` spans, tokens and cost), off without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
-- [ ] `POST /ask` and the demo page
+- [x] `POST /ask` and the demo page: `uv run uvicorn askmystuff.api:app`, 10 questions per hour per client
 - [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
@@ -135,6 +135,10 @@ uv run pytest
 ```
 
 `fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `ingest [slug ...]` replaces the chunks of the manuals it is given (all by default), each in one transaction. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
+
+### The demo page
+
+`uv run uvicorn askmystuff.api:app` serves the page at `http://127.0.0.1:8000/`, with `GET /devices`, `POST /ask {device, question}` and `GET /health`. It needs a database that ingestion has filled and `GOOGLE_API_KEY` for the question's embedding.
 
 ### Use the manuals from Claude Code
 

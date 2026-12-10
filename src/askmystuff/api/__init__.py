@@ -1,0 +1,147 @@
+"""The demo's HTTP API and its page: `uv run uvicorn askmystuff.api:app`.
+
+`GET /devices` lists the devices, `POST /ask {device, question}` returns the `Answer` of `ask()` in
+`rag` mode, `GET /` serves the one HTML page (`page.html`), `GET /health` checks the database.
+Each client IP (the first `X-Forwarded-For` address, else the socket's) may ask 10 questions an
+hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens.
+"""
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+import psycopg
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, StringConstraints
+
+from askmystuff import db
+from askmystuff.api.limiter import RateLimiter
+from askmystuff.ask import Answer, AskError, ask
+from askmystuff.llm import LLMError
+
+__all__ = ["ASK_LIMIT", "MAX_OUTPUT_TOKENS", "app", "create_app"]
+
+ASK_LIMIT = 10  # questions per client per hour
+WINDOW_S = 3600.0
+MAX_OUTPUT_TOKENS = 1024
+MAX_QUESTION = 500
+PAGE = Path(__file__).with_name("page.html")
+
+DEVICES_SQL = """
+SELECT v.slug, v.label, v.brand, v.model,
+       COALESCE(SUM(d.pages), 0)::int, COALESCE(MIN(d.source_url), '')
+FROM devices v LEFT JOIN documents d ON d.device_id = v.id
+GROUP BY v.id ORDER BY v.id
+"""
+
+
+@dataclass(frozen=True)
+class Device:
+    slug: str
+    label: str
+    brand: str
+    model: str
+    pages: int
+    url: str  # the manual's PDF
+
+
+class Question(BaseModel):
+    device: str
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION)
+    ]
+
+
+class Citation(BaseModel):
+    device: str
+    page: int
+
+
+class Timings(BaseModel):
+    embed_s: float
+    search_s: float
+    model_s: float
+    total_s: float
+
+
+class AnswerOut(BaseModel):
+    text: str
+    citations: list[Citation]
+    refused: bool
+    timings: Timings
+    cost_usd: float
+    input_tokens: int
+    output_tokens: int
+    model: str
+
+
+def to_json(answer: Answer) -> AnswerOut:
+    c, t = answer.completion, answer.timings
+    return AnswerOut(
+        text=answer.text,
+        citations=[Citation(device=slug, page=page) for slug, page in answer.citations],
+        refused=answer.refused,
+        timings=Timings(
+            embed_s=t.embed_s, search_s=t.search_s, model_s=t.model_s, total_s=t.total_s
+        ),
+        cost_usd=c.cost_usd,
+        input_tokens=c.input_tokens,
+        output_tokens=c.output_tokens,
+        model=c.model,
+    )
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
+    app = FastAPI(title="askmystuff", docs_url=None, redoc_url=None)
+    limiter = RateLimiter(ASK_LIMIT, WINDOW_S, clock)
+
+    @app.exception_handler(LLMError)
+    def model_failed(request: Request, error: LLMError) -> JSONResponse:
+        return JSONResponse({"detail": "the model could not answer, try again"}, status_code=502)
+
+    @app.exception_handler(db.DatabaseError)
+    @app.exception_handler(psycopg.Error)
+    def database_failed(request: Request, error: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "the database does not answer"}, status_code=503)
+
+    @app.get("/", response_class=HTMLResponse)
+    def page() -> str:
+        return PAGE.read_text(encoding="utf-8")
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        with db.connect() as conn:
+            conn.execute("SELECT 1")
+        return {"status": "ok"}
+
+    @app.get("/devices")
+    def devices() -> list[Device]:
+        with db.connect() as conn:
+            return [Device(*row) for row in conn.execute(DEVICES_SQL)]
+
+    @app.post("/ask")
+    def answer(body: Question, request: Request) -> AnswerOut:
+        if not limiter.allow(client_ip(request)):
+            raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
+        with db.connect() as conn:
+            known = conn.execute("SELECT 1 FROM devices WHERE slug = %s", (body.device,)).fetchone()
+        if known is None:
+            raise HTTPException(404, f"unknown device {body.device!r}")
+        try:
+            result = ask(body.device, body.question, "rag", max_output_tokens=MAX_OUTPUT_TOKENS)
+        except AskError as error:
+            raise HTTPException(404, str(error)) from error
+        return to_json(result)
+
+    return app
+
+
+app = create_app()

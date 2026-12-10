@@ -57,17 +57,19 @@ def _hit_fields(hit: retrieval.Hit) -> dict[str, object]:
     }
 
 
-def ask(device_slug: str, question: str, mode: Mode = "rag") -> Answer:
+def ask(
+    device_slug: str, question: str, mode: Mode = "rag", max_output_tokens: int | None = None
+) -> Answer:
     """Answer from the manual; one Langfuse trace per call when `tracing` is configured."""
     if mode not in MODES:
         raise AskError(f"unknown mode {mode!r}: use one of {', '.join(MODES)}")
     with tracing.trace(device=device_slug, mode=mode, question=question) as root:
-        answer = _ask(device_slug, question, mode)
+        answer = _ask(device_slug, question, mode, max_output_tokens)
         root.update(output=answer.text)
     return answer
 
 
-def _ask(device_slug: str, question: str, mode: Mode) -> Answer:
+def _ask(device_slug: str, question: str, mode: Mode, max_output_tokens: int | None) -> Answer:
     start = time.perf_counter()
     embed_s = search_s = 0.0  # `full` mode neither embeds nor searches
     if mode == "rag":
@@ -93,7 +95,7 @@ def _ask(device_slug: str, question: str, mode: Mode) -> Answer:
         as_type="generation",
         input=[{"role": "system", "content": system}, {"role": "user", "content": user}],
     ) as model_span:
-        completion = llm.complete(system, user)
+        completion = llm.complete(system, user, max_output_tokens=max_output_tokens)
         model_span.update(
             output=completion.text,
             model=completion.model,
