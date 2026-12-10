@@ -6,6 +6,8 @@ nothing under `.github/`: a PR that touches the workflows waits for the owner.
 After the merge it closes the issues the PR names and prints them, one per line.
 
 Usage: python3 tools/merge_ready.py BRANCH   (why it does not merge goes to stderr)
+Exit 0: merged, or waiting. Exit 2: ready but in conflict with main, for the fixer to merge main.
+Exit 1: GitHub refused the merge; its reason goes to stderr.
 """
 
 import json
@@ -64,7 +66,8 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
         print(f"{branch}: no open PR", file=sys.stderr)
         return 0
     number = str(found[0]["number"])
-    fields = "number,state,isDraft,headRefName,headRefOid,body,files,commits,statusCheckRollup"
+    fields = "number,state,isDraft,headRefName,headRefOid,mergeable,body,files,commits"
+    fields += ",statusCheckRollup"
     pr = json.loads(_gh(run, "pr", "view", number, "--json", fields))
     path = f"repos/{{owner}}/{{repo}}/issues/{number}/comments?per_page=100"
     lines = _gh(run, "api", "--paginate", "--jq", ".[]", path).splitlines()
@@ -72,7 +75,14 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     if reason:
         print(f"PR #{number} not merged: {reason}", file=sys.stderr)
         return 0
-    _gh(run, "pr", "merge", number, "--squash", "--match-head-commit", pr["headRefOid"])
+    if pr["mergeable"] == "CONFLICTING":
+        print(f"PR #{number} not merged: it conflicts with main", file=sys.stderr)
+        return 2
+    merge = ["gh", "pr", "merge", number, "--squash", "--match-head-commit", pr["headRefOid"]]
+    done = run(merge, capture_output=True, text=True)
+    if done.returncode:
+        print(f"PR #{number} not merged: {done.stderr.strip()}", file=sys.stderr)
+        return 1
     # A merge made with GITHUB_TOKEN fires no workflow: close the issues here, for the next step.
     for issue in dict.fromkeys(_CLOSES.findall(pr["body"] or "")):
         run(
