@@ -86,7 +86,7 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question, the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
 └── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 
@@ -139,6 +139,8 @@ uv run pytest
 ### The demo page
 
 `uv run uvicorn askmystuff.api:app` serves the page at `http://127.0.0.1:8000/`, with `GET /devices`, `POST /ask {device, question}` and `GET /health`. It needs a database that ingestion has filled and `GOOGLE_API_KEY` for the question's embedding.
+
+The "RAG… ragga ?" button in the header opens Spotify's embed with a preview (up to 30 s) of Selah Sue's *Raggamuffin*. Nothing from Spotify loads before the click; closing the panel (second click or Escape) removes the player.
 
 ### Use the manuals from Claude Code
 
