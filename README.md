@@ -85,7 +85,7 @@ src/askmystuff/
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device
 ├── ask/         planned: the rag and full modes, the prompt, the answer with citations
 ├── agent/       planned: the tool loop over list_devices and search_manual
-├── mcp.py       planned: the MCP server exposing the same two tools
+├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         planned: FastAPI, POST /ask and the HTML page
 └── eval/        planned: the reference questions, the metrics, the judge
 ```
@@ -94,7 +94,7 @@ A stage imports only the lines below its own; stages on one line do not import e
 
 ```text
 api | eval
-ask | agent | mcp
+ask | agent | mcp_server
 retrieval | ingest
 db | llm | fetch
 tracing
@@ -112,7 +112,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [ ] Ingestion
 - [ ] `POST /ask` and the demo page
 - [ ] The 40 questions and the reference run of both modes
-- [ ] The agent and the MCP server
+- [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
+- [ ] The agent
 
 ## Run what exists
 
@@ -128,6 +129,16 @@ uv run pytest
 ```
 
 `fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+
+### Use the manuals from Claude Code
+
+`uv run python -m askmystuff.mcp_server` serves `list_devices` and `search_manual(device, query)` over stdio. Each hit has its page, section and text. To add it to Claude Code, from the repository:
+
+```bash
+claude mcp add askmystuff --env DATABASE_URL="$DATABASE_URL" --env GOOGLE_API_KEY="$GOOGLE_API_KEY" -- uv run --directory "$PWD" python -m askmystuff.mcp_server
+```
+
+`search_manual` embeds the question with Google's embedding model, so it needs `GOOGLE_API_KEY`, and a database that ingestion has filled.
 
 ## How it is built
 
