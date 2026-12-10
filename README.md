@@ -87,7 +87,7 @@ src/askmystuff/
 ├── agent/       planned: the tool loop over list_devices and search_manual
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         planned: FastAPI, POST /ask and the HTML page
-└── eval/        planned: the reference questions, the metrics, the judge
+└── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -112,6 +112,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
 - [ ] Ingestion
 - [ ] `POST /ask` and the demo page
+- [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [ ] The agent
