@@ -78,7 +78,7 @@ The stages of `src/askmystuff/`. A stage with more than one file is a folder; ne
 ```text
 src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
-├── db/          planned: Postgres connection, migrations, the devices, documents, chunks schema
+├── db/          Postgres connection, migrations, the devices, documents, chunks schema
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   planned: one Langfuse trace per question, one span per stage
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
@@ -106,7 +106,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 
 - [x] One model interface, `llm.complete()`, with the Claude CLI and the Gemini API behind it, and the cost of each call
 - [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
-- [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI. No test uses it yet
+- [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI, with the devices, documents and chunks schema and its migrations
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
 - [ ] Ingestion and hybrid search
 - [ ] `POST /ask` and the demo page
@@ -121,10 +121,12 @@ Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
 git clone https://github.com/edaubert42/askmystuff.git && cd askmystuff
 uv sync
 uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
+docker compose up -d --wait db       # the Postgres with pgvector; export DATABASE_URL from .env.example
+uv run python -m askmystuff.db migrate
 uv run pytest
 ```
 
-`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. The tests need no database today; `docker compose up -d db` starts the Postgres with pgvector that ingestion and search will use. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
 
 ## How it is built
 

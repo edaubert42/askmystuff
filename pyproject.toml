@@ -50,7 +50,7 @@ layers = [
     "(api) | (eval)",
     "(ask) | (agent) | (mcp)",
     "(retrieval) | (ingest)",
-    "(db) | llm | fetch",
+    "db | llm | fetch",
     "(tracing)",
 ]
 
