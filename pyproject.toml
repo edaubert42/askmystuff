@@ -6,15 +6,18 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.166.0",
     "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
     "pymupdf>=2.1",
     "pyyaml>=6.0.4",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
     "actionlint-py>=1.7.12.25",
+    "httpx>=0.29.0",
     "import-linter>=2.17",
     "pyright",
     "pytest",
@@ -48,7 +51,7 @@ name = "Stages import only the layers below them"
 type = "layers"
 containers = ["askmystuff"]
 layers = [
-    "(api) | (eval)",
+    "api | (eval)",
     "(ask) | (agent) | mcp_server",
     "retrieval | (ingest)",
     "db | llm | fetch",

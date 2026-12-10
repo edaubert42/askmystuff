@@ -14,12 +14,15 @@ __all__ = ["Completion", "LLMError", "complete", "embed"]
 BACKENDS = ("claude_cli", "gemini")
 
 
-def complete(system: str, prompt: str, model: str | None = None) -> Completion:
+def complete(
+    system: str, prompt: str, model: str | None = None, max_output_tokens: int | None = None
+) -> Completion:
+    """Answer `prompt`. `max_output_tokens` caps the answer on `gemini`; `claude_cli` ignores it."""
     backend = os.environ.get("ASKMYSTUFF_LLM") or "claude_cli"
     if backend == "claude_cli":
         return claude_cli.complete(system, prompt, model)
     if backend == "gemini":
-        return gemini.complete(system, prompt, model)
+        return gemini.complete(system, prompt, model, max_output_tokens)
     raise LLMError(f"unknown ASKMYSTUFF_LLM {backend!r}: use one of {', '.join(BACKENDS)}")
 
 

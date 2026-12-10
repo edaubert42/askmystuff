@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>askmystuff</title>
+<style>
+  :root {
+    --bg1: #eef2ff; --bg2: #fdf2f8; --card: #ffffffcc; --text: #1e1b3a; --muted: #6b6b86;
+    --line: #d9d9ec; --accent: #5b5bd6; --accent-text: #fff; --warn-bg: #fff4e0; --warn: #8a5300;
+    --chip: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg1: #12122b; --bg2: #24102e; --card: #1d1d3acc; --text: #ececff; --muted: #a0a0c0;
+      --line: #3a3a60; --accent: #8b8bf0; --accent-text: #12122b; --warn-bg: #3a2a10;
+      --warn: #ffc56b; --chip: #26264a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
+    background: linear-gradient(135deg, var(--bg1), var(--bg2)) fixed;
+  }
+  main { width: 100%; max-width: 760px; padding: 12vh 20px 24px; flex: 1; text-align: center; }
+  h1 { margin: 0 0 6px; font-size: clamp(2rem, 6vw, 2.8rem); letter-spacing: -0.02em; }
+  .tagline { margin: 0 0 28px; color: var(--muted); }
+  form { display: flex; }
+  input[type=text] {
+    width: 100%; padding: 18px 26px; font: inherit; font-size: 1.15rem; color: var(--text);
+    background: var(--card); border: 2px solid var(--line); border-radius: 999px; outline: none;
+    box-shadow: 0 8px 30px #5b5bd622;
+  }
+  input[type=text]:focus { border-color: var(--accent); }
+  .devices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 18px 0 0; }
+  .device {
+    font: inherit; font-size: 0.9rem; padding: 6px 14px; color: var(--text); cursor: pointer;
+    background: var(--chip); border: 1px solid var(--line); border-radius: 999px;
+  }
+  .device small { color: var(--muted); }
+  .device[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .device[aria-pressed=true] small { color: inherit; opacity: 0.85; }
+  #answer { margin-top: 28px; text-align: left; }
+  .card {
+    padding: 22px 24px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 20px; backdrop-filter: blur(8px);
+  }
+  .card p { margin: 0 0 14px; white-space: pre-wrap; }
+  .card.refused { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+  .card.loading { color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  .cites { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .cite {
+    padding: 2px 12px; font-size: 0.9rem; text-decoration: none; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 999px;
+  }
+  .cite:hover { background: var(--accent); color: var(--accent-text); }
+  .badge { display: inline-block; font-size: 0.8rem; color: var(--muted); }
+  footer { padding: 16px 20px 24px; font-size: 0.85rem; color: var(--muted); text-align: center; }
+  footer a { color: inherit; }
+  @media (max-width: 520px) {
+    main { padding-top: 8vh; }
+    input[type=text] { padding: 14px 20px; font-size: 1rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>askmystuff</h1>
+  <p class="tagline">Pick a device, ask a question, get the page of the manual.</p>
+  <form id="form">
+    <input type="text" id="question" maxlength="500" autocomplete="off" autofocus required
+           placeholder="Ask your manual anything" aria-label="Your question">
+  </form>
+  <div class="devices" id="devices" role="group" aria-label="Device"></div>
+  <div id="answer" aria-live="polite"></div>
+</main>
+<footer>
+  Answers are generated: check the manual.
+  · <a href="https://github.com/edaubert42/askmystuff">GitHub</a>
+</footer>
+<script>
+"use strict";
+const KEY = "askmystuff.device";
+const form = document.getElementById("form");
+const input = document.getElementById("question");
+const chips = document.getElementById("devices");
+const out = document.getElementById("answer");
+let devices = [];
+let selected = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function select(slug) {
+  selected = slug;
+  try { localStorage.setItem(KEY, slug); } catch (e) { /* private mode */ }
+  for (const chip of chips.children) {
+    chip.setAttribute("aria-pressed", String(chip.dataset.slug === slug));
+  }
+}
+
+function show(card) { out.replaceChildren(card); }
+
+async function loadDevices() {
+  try {
+    const reply = await fetch("/devices");
+    if (!reply.ok) throw new Error(reply.status);
+    devices = await reply.json();
+  } catch (e) {
+    show(el("div", "card", "The devices could not be loaded. Reload the page."));
+    return;
+  }
+  for (const d of devices) {
+    const chip = el("button", "device", d.label + " ");
+    chip.type = "button";
+    chip.dataset.slug = d.slug;
+    chip.append(el("small", "", d.model));
+    chip.addEventListener("click", () => select(d.slug));
+    chips.append(chip);
+  }
+  let last = null;
+  try { last = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
+  const first = devices.find((d) => d.slug === last) || devices[0];
+  if (first) select(first.slug);
+}
+
+function seconds(s) { return s < 1 ? Math.round(s * 1000) + " ms" : s.toFixed(1) + " s"; }
+
+function render(a) {
+  const device = devices.find((d) => d.slug === selected);
+  const card = el("div", a.refused ? "card refused" : "card");
+  if (a.refused) {
+    card.append(el("p", "", "Not in the manual: " + (device ? device.label : "this device")
+      + "'s manual does not answer this question."));
+  } else {
+    // The citation chips replace the [slug p.N] markers of the text.
+    card.append(el("p", "", a.text.replace(/\s*\[[^\[\]]*p\.\s?\d+[^\[\]]*\]/g, "").trim()));
+    const cites = el("div", "cites");
+    for (const c of a.citations) {
+      const link = el("a", "cite", "p. " + c.page);
+      link.href = (device ? device.url : "") + "#page=" + c.page;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      cites.append(link);
+    }
+    if (a.citations.length) card.append(cites);
+  }
+  const t = a.timings;
+  card.append(el("span", "badge", "Search " + seconds(t.embed_s + t.search_s) + " · Answer "
+    + seconds(t.model_s) + " · $" + a.cost_usd.toFixed(3)));
+  show(card);
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = input.value.trim();
+  if (!question || !selected) return;
+  show(el("div", "card loading", "Loading…"));
+  try {
+    const reply = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device: selected, question }),
+    });
+    if (reply.status === 429) throw new Error("10 questions per hour: try again later.");
+    if (!reply.ok) throw new Error("No answer this time (" + reply.status + "). Try again.");
+    render(await reply.json());
+  } catch (e) {
+    show(el("div", "card refused", e.message));
+  }
+});
+
+loadDevices();
+</script>
+</body>
+</html>

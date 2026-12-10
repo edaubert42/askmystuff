@@ -63,13 +63,17 @@ def _call(path: str, body: dict[str, Any]) -> dict[str, Any]:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def complete(system: str, prompt: str, model: str | None = None) -> Completion:
+def complete(
+    system: str, prompt: str, model: str | None = None, max_output_tokens: int | None = None
+) -> Completion:
     model = model or DEFAULT_MODEL
     price_of(model)  # fail before spending anything on an unpriced model
-    body = {
+    body: dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
     }
+    if max_output_tokens is not None:
+        body["generationConfig"] = {"maxOutputTokens": max_output_tokens}
     start = time.perf_counter()
     reply = _call(f"models/{model}:generateContent", body)
     latency_s = time.perf_counter() - start

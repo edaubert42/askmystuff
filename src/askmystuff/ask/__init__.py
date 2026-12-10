@@ -48,7 +48,9 @@ class Answer:
     timings: Timings
 
 
-def ask(device_slug: str, question: str, mode: Mode = "rag") -> Answer:
+def ask(
+    device_slug: str, question: str, mode: Mode = "rag", max_output_tokens: int | None = None
+) -> Answer:
     start = time.perf_counter()
     embed_s = search_s = 0.0  # `full` mode neither embeds nor searches
     if mode == "rag":
@@ -66,7 +68,9 @@ def ask(device_slug: str, question: str, mode: Mode = "rag") -> Answer:
 
     model_start = time.perf_counter()
     completion = llm.complete(
-        prompt.system_prompt(device_slug), prompt.user_prompt(device_slug, excerpts, question)
+        prompt.system_prompt(device_slug),
+        prompt.user_prompt(device_slug, excerpts, question),
+        max_output_tokens=max_output_tokens,
     )
     model_s = time.perf_counter() - model_start
 
