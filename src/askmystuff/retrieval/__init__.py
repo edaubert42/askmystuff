@@ -4,13 +4,14 @@ Two lists, each the 50 best chunks of the selected device: vector similarity (co
 `embedding`, the question embedded as a query) and French full-text search (`websearch_to_tsquery`
 on `tsv`, ranked by `ts_rank_cd`). They are fused by reciprocal rank fusion,
 `score = sum of 1 / (60 + rank)` over the lists a chunk is in; a tie goes to the better vector rank.
+`manual` reads a device's whole manual instead, in page order.
 """
 
 from dataclasses import dataclass
 
 from askmystuff import db, llm
 
-__all__ = ["Hit", "retrieve"]
+__all__ = ["Chunk", "Hit", "manual", "retrieve", "search"]
 
 LIST_SIZE = 50  # chunks kept from each of the two searches
 RRF_K = 60
@@ -38,6 +39,14 @@ LIMIT %(limit)s
 
 CHUNKS_SQL = "SELECT id, page, section, text FROM chunks WHERE id = ANY(%s)"
 
+MANUAL_SQL = """
+SELECT c.id, c.page, c.section, c.text FROM chunks c
+JOIN documents d ON d.id = c.document_id
+JOIN devices v ON v.id = d.device_id
+WHERE v.slug = %(slug)s
+ORDER BY d.id, c.page, c.id
+"""
+
 
 @dataclass(frozen=True)
 class Hit:
@@ -50,9 +59,28 @@ class Hit:
     text_rank: int | None  # 1-based rank in the full-text search, None when it did not find it
 
 
+@dataclass(frozen=True)
+class Chunk:
+    chunk_id: int
+    page: int
+    section: str | None
+    text: str
+
+
+def manual(device_slug: str) -> list[Chunk]:
+    """Every chunk of the device's manual, in page order: what `full` mode puts in the prompt."""
+    with db.connect() as conn:
+        return [Chunk(*row) for row in conn.execute(MANUAL_SQL, {"slug": device_slug})]
+
+
 def retrieve(device_slug: str, question: str, k: int = 5) -> list[Hit]:
     """The `k` chunks of the device's manual that best match the question, best first."""
-    query = "[" + ",".join(repr(x) for x in llm.embed([question], task="query")[0]) + "]"
+    return search(device_slug, question, llm.embed([question], task="query")[0], k)
+
+
+def search(device_slug: str, question: str, query_vector: list[float], k: int = 5) -> list[Hit]:
+    """`retrieve` with the question already embedded, so a caller can time the two apart."""
+    query = "[" + ",".join(repr(x) for x in query_vector) + "]"
     with db.connect() as conn, conn.transaction():
         conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
         vector_ids = [

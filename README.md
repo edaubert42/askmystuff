@@ -82,8 +82,8 @@ src/askmystuff/
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   planned: one Langfuse trace per question, one span per stage
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
-├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device
-├── ask/         planned: the rag and full modes, the prompt, the answer with citations
+├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
+├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
 ├── agent/       planned: the tool loop over list_devices and search_manual
 ├── mcp.py       planned: the MCP server exposing the same two tools
 ├── api/         planned: FastAPI, POST /ask and the HTML page
@@ -109,6 +109,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI, with the devices, documents and chunks schema and its migrations
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
 - [x] Hybrid search: the 5 best chunks of a device's manual, vector and full-text fused by RRF
+- [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
 - [ ] Ingestion
 - [ ] `POST /ask` and the demo page
 - [ ] The 40 questions and the reference run of both modes
