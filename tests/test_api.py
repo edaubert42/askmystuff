@@ -14,20 +14,23 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import psycopg
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
 
 from askmystuff import llm
 from askmystuff.api import ASK_LIMIT, MAX_OUTPUT_TOKENS, create_app
 from askmystuff.llm import Completion, LLMError
 
-PRINTER_URL = "https://example.test/printer.pdf"
+PRINTER = "epson-ecotank-et-2830"  # real slugs: the page names and draws a device by its slug
+TV = "philips-tv-8501"
+GADGET = "unknown-gadget"
+APOS = chr(0x2019)  # the French typographic apostrophe of the page's texts
 QUESTION = "Comment recharger l'encre ?"
 
 
@@ -58,7 +61,7 @@ def add_device(conn: psycopg.Connection, slug: str, label: str, model: str, page
 
 class FakeModel:
     def __init__(self) -> None:
-        self.reply = "Ouvrez le capot [printer p.2]."
+        self.reply = f"Ouvrez le capot [{PRINTER} p.2]. Puis fermez-le [{PRINTER} p.1]."
         self.caps: list[int | None] = []
         self.error: Exception | None = None
 
@@ -82,8 +85,9 @@ class FakeModel:
 def model(migrated: str, monkeypatch: pytest.MonkeyPatch) -> FakeModel:
     monkeypatch.setenv("DATABASE_URL", migrated)
     with psycopg.connect(migrated, autocommit=True) as conn:
-        add_device(conn, "printer", "Imprimante", "ET-2830", 96)
-        add_device(conn, "tv", "Téléviseur", "8501", 120)
+        add_device(conn, PRINTER, "Printer", "ET-2830", 96)
+        add_device(conn, TV, "TV", "8501", 120)
+        add_device(conn, GADGET, "Gadget", "G1", 10)
     fake = FakeModel()
     monkeypatch.setattr(llm, "complete", fake.complete)
     monkeypatch.setattr(llm, "embed", fake.embed)
@@ -96,7 +100,7 @@ def client(model: FakeModel) -> Iterator[TestClient]:
         yield client
 
 
-def ask(client: TestClient, device: str = "printer", question: str = QUESTION, **headers: str):
+def ask(client: TestClient, device: str = PRINTER, question: str = QUESTION, **headers: str):
     return client.post("/ask", json={"device": device, "question": question}, headers=headers)
 
 
@@ -107,24 +111,16 @@ def test_devices_lists_slug_label_brand_model_pages_and_the_manual_url(client: T
     response = client.get("/devices")
 
     assert response.status_code == 200
-    assert response.json() == [
-        {
-            "slug": "printer",
-            "label": "Imprimante",
-            "brand": "Epson",
-            "model": "ET-2830",
-            "pages": 96,
-            "url": "https://example.test/printer.pdf",
-        },
-        {
-            "slug": "tv",
-            "label": "Téléviseur",
-            "brand": "Epson",
-            "model": "8501",
-            "pages": 120,
-            "url": "https://example.test/tv.pdf",
-        },
-    ]
+    devices = response.json()
+    assert [d["slug"] for d in devices] == [PRINTER, TV, GADGET]
+    assert devices[0] == {
+        "slug": PRINTER,
+        "label": "Printer",
+        "brand": "Epson",
+        "model": "ET-2830",
+        "pages": 96,
+        "url": f"https://example.test/{PRINTER}.pdf",
+    }
 
 
 def test_ask_returns_the_answer_citations_timings_and_cost(
@@ -135,7 +131,7 @@ def test_ask_returns_the_answer_citations_timings_and_cost(
     assert response.status_code == 200
     body: dict[str, Any] = response.json()
     assert body["text"] == model.reply
-    assert body["citations"] == [{"device": "printer", "page": 2}]
+    assert body["citations"] == [{"device": PRINTER, "page": 2}, {"device": PRINTER, "page": 1}]
     assert body["refused"] is False
     assert body["cost_usd"] == 0.0042
     assert body["model"] == "fake-model"
@@ -155,10 +151,10 @@ def test_ask_shows_a_refusal_as_refused_without_citations(
 
 
 def test_ask_answers_from_the_selected_device_only(client: TestClient, model: FakeModel) -> None:
-    model.reply = "Voir [tv p.1]."  # a page of the TV, while the printer is selected
+    model.reply = f"Voir [{TV} p.1]."  # a page of the TV, while the printer is selected
 
-    assert ask(client, "printer").json()["citations"] == []
-    assert ask(client, "tv").json()["citations"] == [{"device": "tv", "page": 1}]
+    assert ask(client, PRINTER).json()["citations"] == []
+    assert ask(client, TV).json()["citations"] == [{"device": TV, "page": 1}]
 
 
 def test_ask_caps_the_output_tokens_of_the_answer(client: TestClient, model: FakeModel) -> None:
@@ -186,44 +182,43 @@ def test_ask_a_failing_model_is_a_502_not_a_crash(client: TestClient, model: Fak
     assert ask(client).status_code == 502
 
 
-# --- criterion 2 and 3 and 4: the page ------------------------------------------------------------
+# --- the page: its three files --------------------------------------------------------------------
+
+GITHUB = "https://github.com/edaubert42/askmystuff"
+STATIC = ("page.css", "page.js")
 
 
-def test_the_page_is_one_self_contained_html_document(client: TestClient) -> None:
-    response = client.get("/")
+def test_the_home_page_and_its_static_files_are_served(client: TestClient) -> None:
+    home = client.get("/")
 
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    html = response.text
-    # No external script, style, font or CDN: the only absolute link is the repository's.
-    assert not re.search(r"<script[^>]+src=|<link\b|@import|@font-face", html)
-    assert set(re.findall(r"https?://[^\s\"'<>)]+", html)) <= {
-        "https://github.com/edaubert42/askmystuff"
-    }
-    assert "prefers-color-scheme: dark" in html
-    assert 'name="viewport"' in html
-    assert "linear-gradient" in html
+    assert home.status_code == 200
+    assert home.headers["content-type"].startswith("text/html")
+    assert '<abbr title="Read The F*** Manual">RTFM</abbr>' in home.text
+    assert "Posez la question." in home.text
+    for name, kind in zip(STATIC, ("text/css", "javascript"), strict=True):
+        response = client.get(f"/static/{name}")
+        assert response.status_code == 200, name
+        assert kind in response.headers["content-type"], name
+        assert response.text.strip(), name
 
 
-def test_the_page_has_the_chips_the_answer_card_the_badge_and_the_footer(
-    client: TestClient,
-) -> None:
+def test_the_page_loads_nothing_from_outside_the_app(client: TestClient) -> None:
     html = client.get("/").text
+    files = [html, *(client.get(f"/static/{name}").text for name in STATIC)]
 
-    for expected in (
-        "/devices",  # the chips come from the API
-        "/ask",
-        "localStorage",  # the last device is remembered
-        "#page=",  # a citation links to the manual's page
-        '"_blank"',  # in a new tab
-        "Not in the manual",
-        "Loading",
-        "Search ",
-        "Answer ",
-        "Answers are generated: check the manual.",
-        'href="https://github.com/edaubert42/askmystuff"',
-    ):
-        assert expected in html or expected.replace('"', "'") in html, expected
+    assert re.findall(r"<script[^>]+src=\"([^\"]+)\"", html) == ["/static/page.js"]
+    assert re.findall(r"<link\b[^>]+href=\"([^\"]+)\"", html) == ["/static/page.css"]
+    for text in files:
+        assert not re.search(r"@import|@font-face|//cdn|googleapis|gstatic", text)
+        assert set(re.findall(r"(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s\"'<>)]*", text)) <= {GITHUB}
+    assert f'href="{GITHUB}"' in html
+
+
+def test_the_home_page_leaves_out_the_strip_and_the_ragga_button(client: TestClient) -> None:
+    text = client.get("/").text.lower()
+
+    assert "deux méthodes" not in text
+    assert "ragga" not in text
 
 
 # The page's script, run by a real browser against the real app served by uvicorn.
@@ -239,8 +234,12 @@ def browser() -> Iterator[Browser]:
         browser.close()
 
 
+OpenPage = Callable[..., Page]
+
+
 @pytest.fixture
-def page(model: FakeModel, browser: Browser) -> Iterator[Page]:
+def open_page(model: FakeModel, browser: Browser) -> Iterator[OpenPage]:
+    """The real app served by uvicorn; `open_page(**context_options)` opens its home page."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -252,15 +251,27 @@ def page(model: FakeModel, browser: Browser) -> Iterator[Page]:
     while not server.started:
         assert time.monotonic() < deadline, "uvicorn did not start"
         time.sleep(0.05)
-    context = browser.new_context(base_url=f"http://127.0.0.1:{port}")
-    page = context.new_page()
-    page.goto("/")
+    contexts: list[BrowserContext] = []
+
+    def open_home(**options: Any) -> Page:
+        context = browser.new_context(base_url=f"http://127.0.0.1:{port}", **options)
+        contexts.append(context)
+        page = context.new_page()
+        page.goto("/")
+        return page
+
     try:
-        yield page
+        yield open_home
     finally:
-        context.close()
+        for context in contexts:
+            context.close()
         server.should_exit = True
         thread.join(timeout=10)
+
+
+@pytest.fixture
+def page(open_page: OpenPage) -> Page:
+    return open_page()
 
 
 def submit(page: Page, question: str = QUESTION) -> None:
@@ -268,45 +279,7 @@ def submit(page: Page, question: str = QUESTION) -> None:
     page.press("#question", "Enter")
 
 
-def test_the_page_shows_the_devices_as_chips_and_remembers_the_last_one(page: Page) -> None:
-    chips = page.locator(".device")
-    expect(chips).to_have_text(["Imprimante ET-2830", "Téléviseur 8501"])
-    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
-
-    chips.nth(1).click()
-    page.reload()
-
-    expect(page.locator(".device").nth(1)).to_have_attribute("aria-pressed", "true")
-    expect(page.locator(".device").nth(0)).to_have_attribute("aria-pressed", "false")
-
-
-def test_the_answer_card_links_each_citation_to_its_page_and_shows_the_badge(page: Page) -> None:
-    submit(page)
-
-    card = page.locator("#answer .card")
-    expect(card.locator("p")).to_have_text("Ouvrez le capot.")
-    cite = card.locator("a.cite")
-    expect(cite).to_have_text("p. 2")
-    expect(cite).to_have_attribute("href", "https://example.test/printer.pdf#page=2")
-    expect(cite).to_have_attribute("target", "_blank")
-    expect(card.locator(".badge")).to_have_text(
-        re.compile(r"^Search \d+ ms · Answer \d+ ms · \$0\.004$")
-    )
-
-
-def test_a_refusal_is_shown_as_not_in_the_manual(page: Page, model: FakeModel) -> None:
-    model.reply = "NOT_FOUND"
-
-    submit(page)
-
-    card = page.locator("#answer .card.refused")
-    expect(card).to_contain_text("Not in the manual: Imprimante")
-    expect(card.locator("a.cite")).to_have_count(0)
-
-
-def test_the_page_shows_a_loading_state_while_waiting(
-    page: Page, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def hold_the_model(model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     release = threading.Event()
 
     def slow(*args: Any, **kwargs: Any) -> Completion:
@@ -314,12 +287,214 @@ def test_the_page_shows_a_loading_state_while_waiting(
         return model.complete(*args, **kwargs)
 
     monkeypatch.setattr(llm, "complete", slow)
+    return release
+
+
+# --- the empty state ------------------------------------------------------------------------------
+
+
+def test_the_empty_state_has_the_eyebrow_the_headline_the_lede_and_the_field(page: Page) -> None:
+    expect(page.locator(".eyebrow")).to_contain_text("manuels constructeur")
+    expect(page.locator("h1")).to_have_text("RTFM ? Plus besoin. Posez la question.")
+    expect(page.locator("h1 abbr")).to_have_attribute("title", "Read The F*** Manual")
+    expect(page.locator(".lede")).to_contain_text(f"Un LLM peut lire un manuel entier d{APOS}un")
+    expect(page.locator("#question")).to_have_attribute("aria-label", "Votre question")
+    expect(page.locator("#answer .card")).to_have_count(0)
+
+
+def test_chips_show_a_french_name_and_an_icon_by_slug_else_the_label_and_a_generic_icon(
+    page: Page,
+) -> None:
+    chips = page.locator("#devices .chip")
+
+    expect(chips).to_have_text(["Imprimante", "TV", "Gadget"])
+    expect(chips.nth(0).locator("use")).to_have_attribute("href", "#printer")
+    expect(chips.nth(1).locator("use")).to_have_attribute("href", "#tv")
+    expect(chips.nth(2).locator("use")).to_have_attribute("href", "#generic")
+
+
+def test_the_page_remembers_the_last_device(page: Page) -> None:
+    chips = page.locator("#devices .chip")
+    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+
+    chips.nth(1).click()
+    page.reload()
+
+    expect(page.locator("#devices .chip").nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#devices .chip").nth(0)).to_have_attribute("aria-pressed", "false")
+
+
+def test_three_try_questions_fill_the_field_and_pick_their_device(page: Page) -> None:
+    tries = page.locator(".try button")
+    expect(tries).to_have_count(3)
+    expect(page.locator(".try h2")).to_have_text("Essayez")
+
+    page.locator("#devices .chip").nth(1).click()
+    tries.nth(0).click()
+
+    expect(page.locator("#question")).to_have_value(
+        f"Le voyant d{APOS}encre clignote en orange, que faire ?"
+    )
+    expect(page.locator("#devices .chip").nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#answer .card")).to_have_count(0)  # it fills the field, not asks
+
+
+# --- loading, answer, refusal ---------------------------------------------------------------------
+
+
+def test_the_loading_state_shows_the_card_and_the_stages_while_waiting(
+    page: Page, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = hold_the_model(model, monkeypatch)
 
     submit(page)
 
-    expect(page.locator("#answer .card.loading")).to_be_visible()
+    card = page.locator("#answer .card[aria-busy=true]")
+    expect(card).to_contain_text("Lecture du manuel…")
+    expect(card.locator(".skel")).to_have_count(3)
+    expect(card.locator(".trace")).to_contain_text("recherche hybride")
+    expect(page.locator(".detected .tag")).to_have_text("Imprimante · Epson ET-2830")
+    expect(page.locator(".hero")).to_be_hidden()
     release.set()
-    expect(page.locator("#answer .card .badge")).to_be_visible()
+    expect(page.locator("#answer .card[aria-busy=true]")).to_have_count(0)
+
+
+def test_the_answer_links_its_pages_to_the_manual_in_a_new_tab(page: Page) -> None:
+    submit(page)
+
+    card = page.locator("#answer .card")
+    expect(card.locator("p")).to_have_text("Ouvrez le capot p. 2. Puis fermez-le p. 1.")
+    pdf = f"https://example.test/{PRINTER}.pdf"
+    for link, number in (
+        (card.locator("p a.cite"), [2, 1]),
+        (card.locator(".sources a.src"), [2, 1]),
+    ):
+        expect(link).to_have_text([f"p. {n}" for n in number])
+        for i, n in enumerate(number):
+            expect(link.nth(i)).to_have_attribute("href", f"{pdf}#page={n}")
+            expect(link.nth(i)).to_have_attribute("target", "_blank")
+            expect(link.nth(i)).to_have_attribute("rel", re.compile("noopener"))
+    expect(card.locator(".sources")).to_contain_text("Dans le manuel")
+
+
+def test_the_trace_shows_each_stage_as_its_share_of_the_total_then_the_cost(page: Page) -> None:
+    with page.expect_response("**/ask") as reply:
+        submit(page)
+    t = reply.value.json()["timings"]
+
+    boxes = page.locator("#answer .card .trace > div")
+    expect(boxes).to_have_count(4)
+    expect(boxes.nth(0)).to_contain_text("embed")
+    expect(boxes.nth(1)).to_contain_text("recherche hybride")
+    expect(boxes.nth(1)).to_contain_text("5 passages")
+    expect(boxes.nth(2)).to_contain_text("fake-model")
+    expect(boxes.nth(2)).to_contain_text("1280 tokens")
+    expect(boxes.nth(2).locator("b")).to_have_text(re.compile(r"^\d+(,\d)? (ms|s) · 1280 tokens$"))
+    expect(boxes.nth(3)).to_have_text("coût0,004 $")
+    for box, stage in zip(range(3), ("embed_s", "search_s", "model_s"), strict=True):
+        width = boxes.nth(box).locator("i").evaluate("e => parseFloat(e.style.width)")
+        assert width == pytest.approx(100 * t[stage] / t["total_s"], abs=0.1)
+
+
+def test_a_refusal_says_not_in_the_manual_with_its_trace(page: Page, model: FakeModel) -> None:
+    model.reply = "NOT_FOUND"
+
+    submit(page)
+
+    card = page.locator("#answer .card.refused")
+    expect(card.locator("h3")).to_have_text("Pas dans le manuel.")
+    expect(card).to_contain_text("manuel du Epson ET-2830 ne répondent pas à cette question")
+    expect(card).to_contain_text("askmystuff ne devine pas.")
+    expect(card.locator("a")).to_have_count(0)
+    expect(card.locator(".trace > div")).to_have_count(4)
+
+
+def test_a_failure_is_said_in_french_and_the_field_stays(page: Page, model: FakeModel) -> None:
+    model.error = LLMError("quota")
+
+    submit(page)
+
+    expect(page.locator("#answer .card")).to_contain_text("Pas de réponse cette fois")
+    expect(page.locator("#question")).to_have_value(QUESTION)
+
+
+def test_changer_brings_the_chips_back_to_pick_another_device(page: Page) -> None:
+    submit(page)
+    expect(page.locator("#devices")).to_be_hidden()
+
+    page.get_by_role("button", name="Changer").click()
+    page.locator("#devices .chip").nth(1).click()
+    submit(page)
+
+    expect(page.locator(".detected .tag")).to_have_text("TV · Epson 8501")
+
+
+# --- dark, small screens, motion, keyboard --------------------------------------------------------
+
+
+def luminance(css_color: str) -> float:
+    r, g, b = (int(v) for v in re.findall(r"\d+", css_color)[:3])
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_the_page_is_dark_in_both_colour_schemes(open_page: OpenPage, scheme: str) -> None:
+    page = open_page(color_scheme=scheme)
+
+    body = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    ink = page.evaluate("getComputedStyle(document.body).color")
+    assert luminance(body) < 0.1 and luminance(ink) > 0.7
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_the_page_fits_390_px_wide(open_page: OpenPage, answered: bool) -> None:
+    page = open_page(viewport={"width": 390, "height": 844})
+    if answered:
+        submit(page)
+        expect(page.locator("#answer .trace")).to_be_visible()
+
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_nothing_animates_under_prefers_reduced_motion(
+    open_page: OpenPage, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = hold_the_model(model, monkeypatch)
+    page = open_page(reduced_motion="reduce")
+
+    submit(page)
+
+    expect(page.locator("#answer .skel").first).to_be_visible()
+    assert page.evaluate("document.getAnimations().length") == 0
+    release.set()
+
+
+def test_the_loading_state_animates_otherwise(
+    page: Page, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = hold_the_model(model, monkeypatch)
+
+    submit(page)
+
+    expect(page.locator("#answer .skel").first).to_be_visible()
+    assert page.evaluate("document.getAnimations().length") > 0
+    release.set()
+
+
+def test_every_control_is_reachable_from_the_keyboard_with_a_visible_focus(page: Page) -> None:
+    page.locator("#question").focus()
+    ring = "e => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineWidth)]"
+    for _ in range(7):  # the send button, the three chips, the three questions to try
+        page.keyboard.press("Tab")
+        style, width = page.evaluate(f"({ring})(document.activeElement)")
+        assert style != "none" and width > 0, page.evaluate("document.activeElement.outerHTML")
+
+    page.keyboard.press("Enter")  # on the last question to try
+    expect(page.locator("#question")).to_have_value("Comment réinitialiser le casque ?")
+    page.locator("#question").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")  # the send button submits
+    expect(page.locator("#answer .card")).to_be_visible()
 
 
 # --- criterion 5: the rate limit ------------------------------------------------------------------

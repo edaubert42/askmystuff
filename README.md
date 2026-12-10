@@ -86,7 +86,7 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question, the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, and the HTML page
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside
 └── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 

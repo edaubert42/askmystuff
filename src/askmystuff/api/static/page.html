@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>askmystuff</title>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/page.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="generic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="tv" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="12.5" rx="1.5"/><path d="M8 20.5h8M12 17v3.5"/></symbol>
+  <symbol id="soundbar" viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="6" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="5"/><circle cx="12" cy="13" r="3.2"/><path d="M12 7h.01"/></symbol>
+  <symbol id="headphones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.8"/></symbol>
+  <symbol id="printer" viewBox="0 0 24 24"><path d="M7 8V3.5h10V8"/><rect x="3" y="8" width="18" height="8.5" rx="2"/><rect x="7" y="13.5" width="10" height="7" rx="1"/></symbol>
+  <symbol id="car" viewBox="0 0 24 24"><path d="M5 16.5h14M3.5 16.5V12l2.2-5h12.6l2.2 5v4.5"/><path d="M3.5 12h17"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="nobook" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 21H20"/><path d="M9.5 8.5l5 5M14.5 8.5l-5 5"/></symbol>
+</svg>
+
+<header>
+  <div class="mark"><b>a</b>askmystuff</div>
+  <nav><a href="https://github.com/edaubert42/askmystuff">GitHub</a></nav>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow"><i></i>8 manuels constructeur · recherche hybride · Gemini</span>
+    <h1><abbr title="Read The F*** Manual">RTFM</abbr> ? Plus besoin.<br>
+      <em>Posez la question.</em></h1>
+    <p class="lede">Un LLM peut lire un manuel entier d’un coup. Le RAG n’en lit que les 5 bons passages. askmystuff compare les deux sur 8 vrais manuels : justesse, vitesse, coût.</p>
+  </section>
+
+  <form class="ask" id="form">
+    <input class="q" id="question" type="text" maxlength="500" autocomplete="off" required
+           placeholder="Ex. : que veut dire le voyant orange qui clignote ?" aria-label="Votre question">
+    <button class="send" type="submit" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+  </form>
+  <div class="chips" id="devices" role="group" aria-label="Appareil"></div>
+  <div class="detected" id="detected" hidden>Appareil
+    <span class="tag" id="tag"></span>
+    <button type="button" id="change">Changer</button>
+  </div>
+  <div id="answer" aria-live="polite"></div>
+
+  <section class="try">
+    <h2 class="label">Essayez</h2>
+    <button type="button" data-slug="epson-ecotank-et-2830"><svg class="i"><use href="#printer"/></svg><span>Le voyant d’encre clignote en orange, que faire ?</span><small>Epson ET-2830</small></button>
+    <button type="button" data-slug="dacia-duster"><svg class="i"><use href="#car"/></svg><span>Quelle pression de pneus pour le Duster chargé ?</span><small>Dacia Duster</small></button>
+    <button type="button" data-slug="bose-qc-ultra-headphones"><svg class="i"><use href="#headphones"/></svg><span>Comment réinitialiser le casque ?</span><small>Bose QC Ultra</small></button>
+  </section>
+</main>
+
+<footer>Les réponses sont générées : vérifiez dans le manuel.<span>·</span><a href="https://github.com/edaubert42/askmystuff">Code sur GitHub</a></footer>
+</body>
+</html>
