@@ -9,7 +9,6 @@ The command line is `uv run python -m askmystuff.agent "question" [--user ID]`; 
 agent remembers the devices that user owns across runs (`tools.py`).
 """
 
-import json
 import logging
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -69,7 +68,7 @@ def run_agent(question: str, user: str | None = None) -> AgentAnswer:
                 error = str(e)
         given |= {(r.device, r.page) for r in result if isinstance(r, Passage)}
         data = {"error": error} if error else [asdict(r) for r in result]
-        output = json.dumps(data, ensure_ascii=False)
+        output = prompt.tool_result(data)
         turns.append((reply.strip(), output))
         steps.append(Step(call.tool, call.arguments, len(output), error))
 
