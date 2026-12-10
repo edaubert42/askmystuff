@@ -1,7 +1,9 @@
 """The demo's HTTP API and its page: `uv run uvicorn askmystuff.api:app`.
 
-`GET /devices` lists the devices, `POST /ask {device, question}` returns the `Answer` of `ask()` in
-`rag` mode, `GET /` serves the page (`static/page.html`, with `page.css` and `page.js` under
+`GET /devices` lists the devices, `POST /ask {question, device?}` returns the `Answer` of `ask()` in
+`rag` mode, or `{choose: [slug...]}` when the question names no device and the detection finds
+several (or none): the rule is `ask.auto.ask_auto`, the route only maps its result to HTTP.
+`GET /` serves the page (`static/page.html`, with `page.css` and `page.js` under
 `/static`, nothing loaded from outside the app), `GET /health` checks the database.
 Each client IP (the first `X-Forwarded-For` address, else the socket's) may ask 10 questions an
 hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens.
@@ -21,7 +23,8 @@ from pydantic import BaseModel, StringConstraints
 
 from askmystuff import db
 from askmystuff.api.limiter import RateLimiter
-from askmystuff.ask import Answer, AskError, ask
+from askmystuff.ask import AskError
+from askmystuff.ask.auto import Choose, Resolved, ask_auto
 from askmystuff.llm import LLMError
 
 __all__ = ["ASK_LIMIT", "MAX_OUTPUT_TOKENS", "app", "create_app"]
@@ -51,7 +54,7 @@ class Device:
 
 
 class Question(BaseModel):
-    device: str
+    device: str | None = None  # absent: the device is detected
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION)
     ]
@@ -63,6 +66,7 @@ class Citation(BaseModel):
 
 
 class Timings(BaseModel):
+    detect_s: float  # 0 when the device was given
     embed_s: float
     search_s: float
     model_s: float
@@ -70,6 +74,7 @@ class Timings(BaseModel):
 
 
 class AnswerOut(BaseModel):
+    device: str  # the slug that answered
     text: str
     citations: list[Citation]
     refused: bool
@@ -80,16 +85,28 @@ class AnswerOut(BaseModel):
     model: str
 
 
-def to_json(answer: Answer) -> AnswerOut:
+class ChooseOut(BaseModel):
+    choose: list[str]  # slugs, most likely first
+
+
+def to_json(result: Resolved) -> AnswerOut:
+    answer = result.answer
     c, t = answer.completion, answer.timings
+    detection = result.detection
+    detect_s = detection.seconds if detection else 0.0
     return AnswerOut(
+        device=result.device,
         text=answer.text,
         citations=[Citation(device=slug, page=page) for slug, page in answer.citations],
         refused=answer.refused,
         timings=Timings(
-            embed_s=t.embed_s, search_s=t.search_s, model_s=t.model_s, total_s=t.total_s
+            detect_s=detect_s,
+            embed_s=t.embed_s,
+            search_s=t.search_s,
+            model_s=t.model_s,
+            total_s=t.total_s + detect_s,
         ),
-        cost_usd=c.cost_usd,
+        cost_usd=c.cost_usd + (detection.completion.cost_usd if detection else 0.0),
         input_tokens=c.input_tokens,
         output_tokens=c.output_tokens,
         model=c.model,
@@ -130,18 +147,21 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
             return [Device(*row) for row in conn.execute(DEVICES_SQL)]
 
     @app.post("/ask")
-    def answer(body: Question, request: Request) -> AnswerOut:
+    def answer(body: Question, request: Request) -> AnswerOut | ChooseOut:
         if not limiter.allow(client_ip(request)):
             raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
-        with db.connect() as conn:
-            known = conn.execute("SELECT 1 FROM devices WHERE slug = %s", (body.device,)).fetchone()
-        if known is None:
-            raise HTTPException(404, f"unknown device {body.device!r}")
+        if body.device is not None:
+            with db.connect() as conn:
+                known = conn.execute(
+                    "SELECT 1 FROM devices WHERE slug = %s", (body.device,)
+                ).fetchone()
+            if known is None:
+                raise HTTPException(404, f"unknown device {body.device!r}")
         try:
-            result = ask(body.device, body.question, "rag", max_output_tokens=MAX_OUTPUT_TOKENS)
+            result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
         except AskError as error:
             raise HTTPException(404, str(error)) from error
-        return to_json(result)
+        return ChooseOut(choose=result.slugs) if isinstance(result, Choose) else to_json(result)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

@@ -21,10 +21,11 @@ import psycopg
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Request, expect, sync_playwright
 
 from askmystuff import llm
 from askmystuff.api import ASK_LIMIT, MAX_OUTPUT_TOKENS, create_app
+from askmystuff.ask import detect_prompt
 from askmystuff.llm import Completion, LLMError
 
 PRINTER = "epson-ecotank-et-2830"  # real slugs: the page names and draws a device by its slug
@@ -32,6 +33,8 @@ TV = "philips-tv-8501"
 GADGET = "unknown-gadget"
 APOS = chr(0x2019)  # the French typographic apostrophe of the page's texts
 QUESTION = "Comment recharger l'encre ?"
+DETECT_COST = 0.0008
+DETECT_S = 0.05  # how long the fake detection takes
 
 
 def vec(*weights: float) -> list[float]:
@@ -62,7 +65,9 @@ def add_device(conn: psycopg.Connection, slug: str, label: str, model: str, page
 class FakeModel:
     def __init__(self) -> None:
         self.reply = f"Ouvrez le capot [{PRINTER} p.2]. Puis fermez-le [{PRINTER} p.1]."
-        self.caps: list[int | None] = []
+        self.caps: list[int | None] = []  # one per answering call
+        self.detection = PRINTER  # what the detection call replies
+        self.detections = 0  # detection calls: those that get the detection prompt
         self.error: Exception | None = None
 
     def complete(
@@ -72,9 +77,13 @@ class FakeModel:
         model: str | None = None,
         max_output_tokens: int | None = None,
     ) -> Completion:
-        self.caps.append(max_output_tokens)
         if self.error:
             raise self.error
+        if system == detect_prompt.SYSTEM:
+            self.detections += 1
+            time.sleep(DETECT_S)
+            return Completion(self.detection, 300, 4, DETECT_COST, DETECT_S, "fake-detect")
+        self.caps.append(max_output_tokens)
         return Completion(self.reply, 1200, 80, 0.0042, 0.2, "fake-model")
 
     def embed(self, texts: list[str], task: str) -> list[list[float]]:
@@ -102,6 +111,10 @@ def client(model: FakeModel) -> Iterator[TestClient]:
 
 def ask(client: TestClient, device: str = PRINTER, question: str = QUESTION, **headers: str):
     return client.post("/ask", json={"device": device, "question": question}, headers=headers)
+
+
+def ask_auto(client: TestClient, question: str = QUESTION, **headers: str):
+    return client.post("/ask", json={"question": question}, headers=headers)
 
 
 # --- criterion 1: /devices and /ask ---------------------------------------------------------------
@@ -136,7 +149,8 @@ def test_ask_returns_the_answer_citations_timings_and_cost(
     assert body["cost_usd"] == 0.0042
     assert body["model"] == "fake-model"
     assert (body["input_tokens"], body["output_tokens"]) == (1200, 80)
-    assert set(body["timings"]) == {"embed_s", "search_s", "model_s", "total_s"}
+    assert body["device"] == PRINTER
+    assert set(body["timings"]) == {"embed_s", "search_s", "model_s", "total_s", "detect_s"}
     assert body["timings"]["total_s"] >= body["timings"]["model_s"] > 0
 
 
@@ -180,6 +194,71 @@ def test_ask_a_failing_model_is_a_502_not_a_crash(client: TestClient, model: Fak
     model.error = LLMError("quota")
 
     assert ask(client).status_code == 502
+
+
+# --- a question with no device: detected, or the devices to choose from ---------------------------
+
+
+def test_no_device_and_one_detected_answers_with_the_device_the_detection_and_its_cost(
+    client: TestClient, model: FakeModel
+) -> None:
+    model.detection = TV
+    model.reply = f"Voir [{TV} p.1]."
+
+    response = ask_auto(client)
+
+    assert response.status_code == 200
+    body: dict[str, Any] = response.json()
+    assert body["device"] == TV
+    assert body["text"] == model.reply
+    assert body["citations"] == [{"device": TV, "page": 1}]
+    assert body["timings"]["detect_s"] == pytest.approx(DETECT_S, abs=0.03)
+    assert body["timings"]["total_s"] >= body["timings"]["detect_s"] + body["timings"]["model_s"]
+    assert body["cost_usd"] == pytest.approx(0.0042 + DETECT_COST)
+    assert (body["input_tokens"], body["output_tokens"]) == (1200, 80)  # the answer's
+    assert (model.detections, model.caps) == (1, [MAX_OUTPUT_TOKENS])
+
+
+def test_a_device_given_has_no_detection_call_and_no_detection_time_or_cost(
+    client: TestClient, model: FakeModel
+) -> None:
+    body = ask(client, TV).json()
+
+    assert (body["device"], body["timings"]["detect_s"], body["cost_usd"]) == (TV, 0, 0.0042)
+    assert model.detections == 0
+
+
+def test_several_devices_are_200_with_choose_and_no_answer(
+    client: TestClient, model: FakeModel
+) -> None:
+    model.detection = f"{TV}\n{PRINTER}"
+
+    response = ask_auto(client)
+
+    assert response.status_code == 200
+    assert response.json() == {"choose": [TV, PRINTER]}
+    assert (model.detections, model.caps) == (1, [])  # the detection, never an answering call
+
+
+def test_no_device_found_offers_every_device_to_choose_from(
+    client: TestClient, model: FakeModel
+) -> None:
+    model.detection = detect_prompt.NONE
+
+    response = ask_auto(client)
+
+    assert response.status_code == 200
+    assert response.json() == {"choose": [PRINTER, TV, GADGET]}
+    assert (model.detections, model.caps) == (1, [])
+
+
+def test_the_limit_counts_one_question_whatever_the_number_of_model_calls(
+    client: TestClient, model: FakeModel
+) -> None:
+    statuses = [ask_auto(client).status_code for _ in range(ASK_LIMIT + 1)]
+
+    assert statuses == [200] * ASK_LIMIT + [429]
+    assert (model.detections, len(model.caps)) == (ASK_LIMIT, ASK_LIMIT)  # 2 calls per question
 
 
 # --- the page: its three files --------------------------------------------------------------------
@@ -317,20 +396,22 @@ def test_chips_show_a_french_name_and_an_icon_by_slug_else_the_label_and_a_gener
 ) -> None:
     chips = page.locator("#devices .chip")
 
-    expect(chips).to_have_text(["Imprimante", "TV", "Gadget"])
-    expect(chips.nth(0).locator("use")).to_have_attribute("href", "#printer")
-    expect(chips.nth(1).locator("use")).to_have_attribute("href", "#tv")
-    expect(chips.nth(2).locator("use")).to_have_attribute("href", "#generic")
+    expect(chips).to_have_text(["Auto", "Imprimante", "TV", "Gadget"])
+    expect(chips.nth(0).locator("use")).to_have_attribute("href", "#auto")
+    expect(chips.nth(1).locator("use")).to_have_attribute("href", "#printer")
+    expect(chips.nth(2).locator("use")).to_have_attribute("href", "#tv")
+    expect(chips.nth(3).locator("use")).to_have_attribute("href", "#generic")
 
 
-def test_the_page_remembers_the_last_device(page: Page) -> None:
+def test_auto_is_selected_by_default_and_the_page_remembers_a_device_picked(page: Page) -> None:
     chips = page.locator("#devices .chip")
     expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#devices .chip[aria-pressed=true]")).to_have_count(1)
 
-    chips.nth(1).click()
+    chips.nth(2).click()
     page.reload()
 
-    expect(page.locator("#devices .chip").nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#devices .chip").nth(2)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#devices .chip").nth(0)).to_have_attribute("aria-pressed", "false")
 
 
@@ -339,13 +420,13 @@ def test_three_try_questions_fill_the_field_and_pick_their_device(page: Page) ->
     expect(tries).to_have_count(3)
     expect(page.locator(".try h2")).to_have_text("Essayez")
 
-    page.locator("#devices .chip").nth(1).click()
+    page.locator("#devices .chip").nth(2).click()
     tries.nth(0).click()
 
     expect(page.locator("#question")).to_have_value(
         f"Le voyant d{APOS}encre clignote en orange, que faire ?"
     )
-    expect(page.locator("#devices .chip").nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#devices .chip").nth(1)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#answer .card")).to_have_count(0)  # it fills the field, not asks
 
 
@@ -356,6 +437,7 @@ def test_the_loading_state_shows_the_card_and_the_stages_while_waiting(
     page: Page, model: FakeModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release = hold_the_model(model, monkeypatch)
+    page.locator("#devices .chip").nth(1).click()  # the printer: nothing to detect
 
     submit(page)
 
@@ -363,6 +445,7 @@ def test_the_loading_state_shows_the_card_and_the_stages_while_waiting(
     expect(card).to_contain_text("Lecture du manuel…")
     expect(card.locator(".skel")).to_have_count(3)
     expect(card.locator(".trace")).to_contain_text("recherche hybride")
+    expect(card.locator(".trace")).not_to_contain_text("détection")
     expect(page.locator(".detected .tag")).to_have_text("Imprimante · Epson ET-2830")
     expect(page.locator(".hero")).to_be_hidden()
     release.set()
@@ -388,6 +471,7 @@ def test_the_answer_links_its_pages_to_the_manual_in_a_new_tab(page: Page) -> No
 
 
 def test_the_trace_shows_each_stage_as_its_share_of_the_total_then_the_cost(page: Page) -> None:
+    page.locator("#devices .chip").nth(1).click()  # a device picked: no detection stage
     with page.expect_response("**/ask") as reply:
         submit(page)
     t = reply.value.json()["timings"]
@@ -406,6 +490,21 @@ def test_the_trace_shows_each_stage_as_its_share_of_the_total_then_the_cost(page
         assert width == pytest.approx(100 * t[stage] / t["total_s"], abs=0.1)
 
 
+def test_with_auto_the_trace_starts_with_the_detection_and_the_cost_adds_it(page: Page) -> None:
+    with page.expect_response("**/ask") as reply:
+        submit(page)
+    t = reply.value.json()["timings"]
+
+    boxes = page.locator("#answer .card .trace > div")
+    expect(boxes).to_have_count(5)
+    expect(boxes.nth(0)).to_contain_text("détection")
+    expect(boxes.nth(0).locator("b")).to_have_text(re.compile(r"^\d+ ms$"))
+    expect(boxes.nth(1)).to_contain_text("embed")
+    expect(boxes.nth(4)).to_have_text("coût0,005 $")  # 0,0042 + 0,0008
+    width = boxes.nth(0).locator("i").evaluate("e => parseFloat(e.style.width)")
+    assert width == pytest.approx(100 * t["detect_s"] / t["total_s"], abs=0.1)
+
+
 def test_a_refusal_says_not_in_the_manual_with_its_trace(page: Page, model: FakeModel) -> None:
     model.reply = "NOT_FOUND"
 
@@ -416,7 +515,7 @@ def test_a_refusal_says_not_in_the_manual_with_its_trace(page: Page, model: Fake
     expect(card).to_contain_text("manuel du Epson ET-2830 ne répondent pas à cette question")
     expect(card).to_contain_text("askmystuff ne devine pas.")
     expect(card.locator("a")).to_have_count(0)
-    expect(card.locator(".trace > div")).to_have_count(4)
+    expect(card.locator(".trace > div")).to_have_count(5)  # with the detection, under Auto
 
 
 def test_a_failure_is_said_in_french_and_the_field_stays(page: Page, model: FakeModel) -> None:
@@ -428,15 +527,95 @@ def test_a_failure_is_said_in_french_and_the_field_stays(page: Page, model: Fake
     expect(page.locator("#question")).to_have_value(QUESTION)
 
 
-def test_changer_brings_the_chips_back_to_pick_another_device(page: Page) -> None:
+def sent_bodies(page: Page) -> list[dict[str, Any]]:
+    """The JSON bodies of the questions the page posts, in order; fills as they are sent."""
+    bodies: list[dict[str, Any]] = []
+
+    def record(request: Request) -> None:
+        if request.url.endswith("/ask"):
+            bodies.append(request.post_data_json or {})
+
+    page.on("request", record)
+    return bodies
+
+
+def test_with_auto_the_question_is_sent_without_a_device_and_the_device_found_is_shown(
+    page: Page,
+) -> None:
+    bodies = sent_bodies(page)
+
+    submit(page)
+
+    detected = page.locator(".detected")
+    expect(detected).to_contain_text("Appareil détecté")
+    expect(detected.locator(".tag")).to_have_text("Imprimante · Epson ET-2830")
+    expect(detected.locator(".tag use")).to_have_attribute("href", "#printer")
+    expect(detected.get_by_role("button", name="Changer")).to_be_visible()
+    expect(page.locator("#answer .card .sources a.src").first).to_have_attribute(
+        "href", f"https://example.test/{PRINTER}.pdf#page=2"
+    )
+    assert bodies == [{"question": QUESTION}]
+
+
+def test_with_a_device_picked_the_question_is_sent_with_it_and_nothing_is_detected(
+    page: Page, model: FakeModel
+) -> None:
+    bodies = sent_bodies(page)
+    page.locator("#devices .chip").nth(2).click()
+
+    submit(page)
+
+    expect(page.locator(".detected .tag")).to_have_text("TV · Epson 8501")
+    expect(page.locator(".detected")).not_to_contain_text("détecté")
+    assert bodies == [{"device": TV, "question": QUESTION}]
+    assert model.detections == 0
+
+
+def test_changer_shows_the_chips_and_asks_again_with_the_one_picked(
+    page: Page, model: FakeModel
+) -> None:
+    bodies = sent_bodies(page)
     submit(page)
     expect(page.locator("#devices")).to_be_hidden()
 
     page.get_by_role("button", name="Changer").click()
-    page.locator("#devices .chip").nth(1).click()
-    submit(page)
+    expect(page.locator("#devices")).to_be_visible()
+    page.locator("#devices .chip").nth(2).click()  # the TV: no other click, no new submit
 
     expect(page.locator(".detected .tag")).to_have_text("TV · Epson 8501")
+    expect(page.locator("#answer .card .head")).to_contain_text("Réponse")
+    assert bodies == [{"question": QUESTION}, {"device": TV, "question": QUESTION}]
+    expect(page.locator("#devices")).to_be_hidden()
+
+
+# --- no device chosen: the card to choose from ----------------------------------------------------
+
+
+def test_several_devices_show_the_card_to_choose_from_and_a_click_asks_with_that_device(
+    page: Page, model: FakeModel
+) -> None:
+    model.detection = f"{TV}\n{PRINTER}"
+    bodies = sent_bodies(page)
+
+    submit(page, "Comment activer le HDMI eARC ?")
+
+    card = page.locator("#answer .card.pick")
+    expect(card.locator("h3")).to_have_text("De quel appareil parlez-vous ?")
+    expect(card).to_contain_text("Cette question peut concerner deux manuels.")
+    options = card.locator("button.opt")
+    expect(options).to_have_count(2)
+    expect(options.nth(0)).to_contain_text("TV")  # the model's order
+    expect(options.nth(0)).to_contain_text("Epson 8501")
+    expect(options.nth(0).locator("use")).to_have_attribute("href", "#tv")
+    expect(options.nth(1)).to_contain_text("Imprimante")
+    expect(page.locator("#answer .card .sources")).to_have_count(0)  # no answer
+    assert model.caps == []
+
+    options.nth(0).click()
+
+    expect(page.locator(".detected .tag")).to_have_text("TV · Epson 8501")
+    expect(page.locator("#answer .card.pick")).to_have_count(0)
+    assert bodies[-1] == {"device": TV, "question": "Comment activer le HDMI eARC ?"}
 
 
 # --- dark, small screens, motion, keyboard --------------------------------------------------------
@@ -494,7 +673,7 @@ def test_the_loading_state_animates_otherwise(
 def test_every_control_is_reachable_from_the_keyboard_with_a_visible_focus(page: Page) -> None:
     page.locator("#question").focus()
     ring = "e => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineWidth)]"
-    for _ in range(7):  # the send button, the three chips, the three questions to try
+    for _ in range(8):  # the send button, the four chips, the three questions to try
         page.keyboard.press("Tab")
         style, width = page.evaluate(f"({ring})(document.activeElement)")
         assert style != "none" and width > 0, page.evaluate("document.activeElement.outerHTML")
