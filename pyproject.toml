@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "langfuse>=5.3.0",
     "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
     "pymupdf>=2.1",
@@ -52,7 +53,7 @@ layers = [
     "(ask) | (agent) | mcp_server",
     "retrieval | (ingest)",
     "db | llm | fetch",
-    "(tracing)",
+    "tracing",
 ]
 
 [[tool.importlinter.contracts]]
