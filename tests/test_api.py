@@ -6,9 +6,11 @@ replaced. The last test starts it with uvicorn as a user does.
 
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,7 +19,9 @@ from typing import Any
 
 import psycopg
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
+from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 from askmystuff import llm
 from askmystuff.api import ASK_LIMIT, MAX_OUTPUT_TOKENS, create_app
@@ -220,6 +224,102 @@ def test_the_page_has_the_chips_the_answer_card_the_badge_and_the_footer(
         'href="https://github.com/edaubert42/askmystuff"',
     ):
         assert expected in html or expected.replace('"', "'") in html, expected
+
+
+# The page's script, run by a real browser against the real app served by uvicorn.
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as p:
+        # The Chrome of the machine (GitHub runners have one), else `playwright install chromium`.
+        chrome = shutil.which("google-chrome") or shutil.which("chromium")
+        browser = p.chromium.launch(executable_path=chrome)
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(model: FakeModel, browser: Browser) -> Iterator[Page]:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    config = uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "uvicorn did not start"
+        time.sleep(0.05)
+    context = browser.new_context(base_url=f"http://127.0.0.1:{port}")
+    page = context.new_page()
+    page.goto("/")
+    try:
+        yield page
+    finally:
+        context.close()
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def submit(page: Page, question: str = QUESTION) -> None:
+    page.fill("#question", question)
+    page.press("#question", "Enter")
+
+
+def test_the_page_shows_the_devices_as_chips_and_remembers_the_last_one(page: Page) -> None:
+    chips = page.locator(".device")
+    expect(chips).to_have_text(["Imprimante ET-2830", "Téléviseur 8501"])
+    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+
+    chips.nth(1).click()
+    page.reload()
+
+    expect(page.locator(".device").nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".device").nth(0)).to_have_attribute("aria-pressed", "false")
+
+
+def test_the_answer_card_links_each_citation_to_its_page_and_shows_the_badge(page: Page) -> None:
+    submit(page)
+
+    card = page.locator("#answer .card")
+    expect(card.locator("p")).to_have_text("Ouvrez le capot.")
+    cite = card.locator("a.cite")
+    expect(cite).to_have_text("p. 2")
+    expect(cite).to_have_attribute("href", "https://example.test/printer.pdf#page=2")
+    expect(cite).to_have_attribute("target", "_blank")
+    expect(card.locator(".badge")).to_have_text(
+        re.compile(r"^Search \d+ ms · Answer \d+ ms · \$0\.004$")
+    )
+
+
+def test_a_refusal_is_shown_as_not_in_the_manual(page: Page, model: FakeModel) -> None:
+    model.reply = "NOT_FOUND"
+
+    submit(page)
+
+    card = page.locator("#answer .card.refused")
+    expect(card).to_contain_text("Not in the manual: Imprimante")
+    expect(card.locator("a.cite")).to_have_count(0)
+
+
+def test_the_page_shows_a_loading_state_while_waiting(
+    page: Page, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Completion:
+        release.wait(10)
+        return model.complete(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "complete", slow)
+
+    submit(page)
+
+    expect(page.locator("#answer .card.loading")).to_be_visible()
+    release.set()
+    expect(page.locator("#answer .card .badge")).to_be_visible()
 
 
 # --- criterion 5: the rate limit ------------------------------------------------------------------
