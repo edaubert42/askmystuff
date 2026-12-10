@@ -2,7 +2,8 @@
 # - the owner mentions @claude in an issue or a PR (answer, fix review findings, review again);
 # - CI fails on an agent branch (one automatic attempt per failure, never on its own fix);
 # - the reviewer says `changes needed`: 1st time Sonnet fixes, 2nd time the PR becomes `hard`
-#   and Opus fixes, 3rd time the agents stop and hand over to the owner.
+#   and Opus fixes, 3rd time the agents stop and hand over to the owner;
+# - agent-merge finds a ready agent PR in conflict with main: merge main into it.
 name: Agent fixer
 
 # Both triggers below run with secrets; each job only runs for the owner or for
@@ -17,6 +18,12 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] same-repository agent branches only
     workflows: [CI, Frontend]
     types: [completed]
+  workflow_dispatch: # started by agent-merge.yml
+    inputs:
+      branch:
+        description: Agent branch, ready to merge, in conflict with main
+        required: true
+        type: string
 
 jobs:
   on-mention:
@@ -109,6 +116,47 @@ jobs:
                The privacy job never prints the term it found; look for personal data near the reported line.
             3. Run every gate listed in CLAUDE.md, commit with a message starting with `Fix CI:`, and push.
             4. If you cannot fix it, comment on the PR explaining why and stop.
+
+  on-conflict:
+    concurrency:
+      group: agent-fixer-conflict-${{ inputs.branch }}
+      cancel-in-progress: false
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.branch, 'agent/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allow_fork_prs: "false"
+          allowed_bots: claude[bot]
+          restrict_untrusted_prs: "false"
+          claude_args: |
+            --model claude-sonnet-5-5
+            --effort high
+            --max-turns 60
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+          prompt: |
+            You are the fixer agent of ${{ github.repository }}. Branch `${{ inputs.branch }}`, which you have
+            checked out, was reviewed `ready to merge` but conflicts with main, which moved since.
+
+            1. Run `git merge origin/main`. Never rebase, never force-push.
+            2. Resolve each conflict so both sides keep what they do; for `uv.lock`, take main's and run `uv lock`.
+            3. Run every gate listed in CLAUDE.md, commit the merge, and push. The push starts CI and a new review.
+            4. If a conflict needs a choice only the owner can make, say which in a PR comment and stop.
 
   on-review-verdict:
     if: >-

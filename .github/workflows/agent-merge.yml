@@ -1,7 +1,8 @@
 # Merges an agent PR once CI and the reviewer agree, then starts the coder on the issues it
 # unblocked (docs/adr/0001-auto-merge.md). A merge made with GITHUB_TOKEN fires no workflow,
 # so agent-unblock.yml would not run: this job does its work.
-# A PR that changes .github/ waits for the owner (tools/merge_ready.py).
+# A PR that changes .github/ waits for the owner (tools/merge_ready.py). A ready PR in
+# conflict with main goes to the fixer, which merges main; a refused merge fails the job.
 name: Agent merge
 
 on:
@@ -36,8 +37,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # `for x in $(cmd)` would hide a failed merge: keep the exit code.
         run: |
-          for issue in $(python3 tools/merge_ready.py "$BRANCH"); do
+          code=0
+          merged=$(python3 tools/merge_ready.py "$BRANCH") || code=$?
+          if [ "$code" -eq 2 ]; then
+            gh workflow run agent-fixer.yml -f branch="$BRANCH"
+            exit 0
+          fi
+          [ "$code" -eq 0 ] || exit "$code"
+          for issue in $merged; do
             for next in $(python3 tools/blockers.py unblocked "$issue"); do
               gh workflow run agent-coder.yml -f issue="$next"
             done

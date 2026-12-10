@@ -64,3 +64,17 @@ def test_ci_runs_the_check_on_pull_requests_unless_labeled_big_ok():
     run = "\n".join(step.get("run", "") for step in job["steps"])
     assert "tools/pr_size.py" in run
     assert "big-ok" in run
+
+
+def test_ci_counts_from_the_merge_commit_parent_so_a_newer_main_is_not_counted(repo: Path):
+    start = subprocess.run(
+        ["git", "rev-parse", "main"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _commit(repo, {"src/a.py": 400})
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, {"src/other.py": 300})  # another PR merged after this one started
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge ref", "work")  # what CI checks out
+    assert main([start]) == 1
+    assert main(["HEAD^1"]) == 0
+    step = next(s for s in yaml.safe_load(CI.read_text())["jobs"]["size"]["steps"] if "run" in s)
+    assert step["env"]["BASE"] == "HEAD^1"

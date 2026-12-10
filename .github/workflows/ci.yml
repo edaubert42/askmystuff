@@ -57,7 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          # The merge ref's first parent is main as GitHub merged it; base.sha can be older.
+          BASE: HEAD^1
         run: |
           if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels -q '.labels[].name' | grep -qx big-ok; then
             echo "Labeled big-ok: size not checked."
