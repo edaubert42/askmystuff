@@ -201,3 +201,28 @@ def test_the_fixer_merges_main_into_an_agent_branch_on_request():
     job = fixer["jobs"]["on-conflict"]
     assert "workflow_dispatch" in job["if"] and "agent/" in job["if"]
     assert "git merge origin/main" in FIXER.read_text()
+
+
+def test_the_sweep_hands_every_agent_pr_in_conflict_to_the_fixer(tmp_path: Path):
+    """GitHub runs no CI on a PR in conflict, so nothing else would ever wake it up."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow[True]["schedule"]
+    step = next(s for s in workflow["jobs"]["sweep"]["steps"] if "run" in s)
+    prs = [
+        {"headRefName": "agent/issue-4-ingest", "mergeable": "CONFLICTING"},
+        {"headRefName": "agent/issue-5-search", "mergeable": "MERGEABLE"},
+        {"headRefName": "docs/demo", "mergeable": "CONFLICTING"},
+    ]
+    log = tmp_path / "gh.log"
+    gh = tmp_path / "gh"
+    gh.write_text(
+        f"#!/bin/sh\n[ \"$2\" = list ] && {{ echo '{json.dumps(prs)}'; exit 0; }}\n"
+        f'echo "$*" >> {log}\n'
+    )
+    gh.chmod(0o755)
+    env = os.environ | {"PATH": f"{tmp_path}:{os.environ['PATH']}", "REPO": "o/r"}
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True)
+    assert done.returncode == 0, done.stderr
+    assert log.read_text().split("\n")[:-1] == [
+        "workflow run agent-fixer.yml --repo o/r -f branch=agent/issue-4-ingest"
+    ]

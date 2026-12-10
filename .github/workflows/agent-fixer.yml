@@ -3,7 +3,7 @@
 # - CI fails on an agent branch (one automatic attempt per failure, never on its own fix);
 # - the reviewer says `changes needed`: 1st time Sonnet fixes, 2nd time the PR becomes `hard`
 #   and Opus fixes, 3rd time the agents stop and hand over to the owner;
-# - agent-merge finds a ready agent PR in conflict with main: merge main into it.
+# - agent-merge finds an agent PR in conflict with main: merge main into it.
 name: Agent fixer
 
 # Both triggers below run with secrets; each job only runs for the owner or for
@@ -21,7 +21,7 @@ on:
   workflow_dispatch: # started by agent-merge.yml
     inputs:
       branch:
-        description: Agent branch, ready to merge, in conflict with main
+        description: Agent branch in conflict with main
         required: true
         type: string
 
@@ -151,7 +151,7 @@ jobs:
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. Branch `${{ inputs.branch }}`, which you have
-            checked out, was reviewed `ready to merge` but conflicts with main, which moved since.
+            checked out, conflicts with main, which moved since; GitHub runs no CI on its PR until it merges main.
 
             1. Run `git merge origin/main`. Never rebase, never force-push.
             2. Resolve each conflict so both sides keep what they do; for `uv.lock`, take main's and run `uv lock`.
