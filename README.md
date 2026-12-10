@@ -82,7 +82,7 @@ src/askmystuff/
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   planned: one Langfuse trace per question, one span per stage
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
-├── retrieval/   planned: hybrid search, pgvector and full-text fused with RRF, by device
+├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device
 ├── ask/         planned: the rag and full modes, the prompt, the answer with citations
 ├── agent/       planned: the tool loop over list_devices and search_manual
 ├── mcp.py       planned: the MCP server exposing the same two tools
@@ -108,7 +108,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] Manuals downloaded from the links in `data/manuals.yaml`, with a manifest of checksums, sizes and page counts
 - [x] A Postgres with pgvector for the tests, as a `docker compose` service locally and a service in CI, with the devices, documents and chunks schema and its migrations
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
-- [ ] Ingestion and hybrid search
+- [x] Hybrid search: the 5 best chunks of a device's manual, vector and full-text fused by RRF
+- [ ] Ingestion
 - [ ] `POST /ask` and the demo page
 - [ ] The 40 questions and the reference run of both modes
 - [ ] The agent and the MCP server

@@ -49,7 +49,7 @@ containers = ["askmystuff"]
 layers = [
     "(api) | (eval)",
     "(ask) | (agent) | (mcp)",
-    "(retrieval) | (ingest)",
+    "retrieval | (ingest)",
     "db | llm | fetch",
     "(tracing)",
 ]
