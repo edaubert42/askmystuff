@@ -38,9 +38,7 @@ class Passage:
 
 
 def list_devices() -> list[Device]:
-    with db.connect() as conn:
-        rows = conn.execute("SELECT slug, label, brand, model FROM devices ORDER BY slug")
-        return [Device(*row) for row in rows]
+    return [Device(d.slug, d.label, d.brand, d.model) for d in db.devices()]
 
 
 def search_manual(device: str, query: str) -> list[Passage]:

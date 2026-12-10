@@ -262,3 +262,23 @@ def test_deleting_a_device_deletes_its_documents_and_chunks_only(migrated: str) 
         chunks = conn.execute("SELECT count(*) FROM chunks").fetchone()
     assert docs == [(kept,)]
     assert chunks == (2,)
+
+
+# --- one list of devices, read by every stage -------------------------------------------------
+
+
+def test_devices_returns_every_row_as_a_device_ordered_by_slug(
+    migrated: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", migrated)
+    with psycopg.connect(migrated, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO devices (slug, kind, brand, model, label) VALUES"
+            " ('tv', 'tv', 'Philips', '55OLED', 'Ambilight TV'),"
+            " ('phone', 'phone', 'Samsung', 'S25', 'Galaxy S25')"
+        )
+
+    assert db.devices() == [
+        db.Device("phone", "phone", "Samsung", "S25", "Galaxy S25"),
+        db.Device("tv", "tv", "Philips", "55OLED", "Ambilight TV"),
+    ]
