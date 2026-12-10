@@ -1,6 +1,8 @@
 "use strict";
 const KEY = "askmystuff.device";
 const PASSAGES = 5; // the passages the rag mode reads
+// Selah Sue, Raggamuffin: Spotify's embed streams a preview of up to 30 s; it loads only on a click.
+const TRACK = "https://open.spotify.com/embed/track/7gQn565GPnnoKUcKQ2FSxB";
 // French name and icon of each device by slug; any other device shows its label and a generic icon.
 const LOOKS = {
   "samsung-galaxy-s25": ["Téléphone", "phone"],
@@ -233,6 +235,32 @@ form.addEventListener("submit", async (event) => {
     }
   } catch (e) {
     reply(failure("Pas de réponse cette fois. Réessayez."));
+  }
+});
+
+// The ragga button: a click inserts Spotify's compact embed; closing removes it, so the music stops.
+const ragga = document.getElementById("ragga");
+const tune = document.getElementById("tune");
+
+function listen(open) {
+  ragga.setAttribute("aria-expanded", String(open));
+  ragga.querySelector("use").setAttribute("href", open ? "#pause" : "#play");
+  tune.hidden = !open;
+  const embed = document.getElementById("embed");
+  if (!open) { embed.replaceChildren(); return; }
+  const frame = el("iframe");
+  frame.src = TRACK;
+  frame.height = "80";
+  frame.allow = "encrypted-media";
+  frame.title = "Selah Sue, Raggamuffin";
+  embed.replaceChildren(frame);
+}
+
+ragga.addEventListener("click", () => listen(ragga.getAttribute("aria-expanded") !== "true"));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && ragga.getAttribute("aria-expanded") === "true") {
+    listen(false);
+    ragga.focus();
   }
 });
 
