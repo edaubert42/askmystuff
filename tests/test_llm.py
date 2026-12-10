@@ -290,6 +290,22 @@ def test_unknown_backend_raises_naming_the_choices(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("ASKMYSTUFF_LLM", "openai")
     with pytest.raises(llm.LLMError, match=r"claude_cli.*gemini"):
         llm.complete("s", "p")
+    with pytest.raises(llm.LLMError, match=r"claude_cli.*gemini"):
+        llm.configured_backend()
+
+
+def test_a_backend_named_in_the_call_overrides_the_configured_one(
+    claude: FakeClaude, http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    assert llm.configured_backend() == "gemini"
+    llm.complete("s", "p", backend="claude_cli")
+    assert len(claude.calls) == 1
+    assert http.calls == []
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "claude_cli")
+    llm.complete("s", "p", backend="gemini")
+    assert len(http.calls) == 1
+    assert len(claude.calls) == 1
 
 
 # --- embed() ---------------------------------------------------------------------------------
