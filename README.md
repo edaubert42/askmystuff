@@ -80,14 +80,14 @@ src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
 ├── db/          Postgres connection, migrations, the devices, documents, chunks schema
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
-├── tracing.py   planned: one Langfuse trace per question, one span per stage
+├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      planned: PDF pages to chunks and embeddings in the database
 ├── retrieval/   hybrid search, pgvector and full-text fused with RRF, by device; a whole manual
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the command line
-├── agent/       planned: the tool loop over list_devices and search_manual
+├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, and the HTML page
-└── eval/        planned: the reference questions, the metrics, the judge
+└── eval/        the judge of correctness and faithfulness; planned: the questions, the metrics
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -110,11 +110,15 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] The agent workflows that build the project (see [How it is built](#how-it-is-built))
 - [x] Hybrid search: the 5 best chunks of a device's manual, vector and full-text fused by RRF
 - [x] `python -m askmystuff.ask "question" --device SLUG [--mode full]`: an answer from the manual citing `[slug p.N]`, or `NOT_FOUND`, with tokens, cost and timings (needs ingested manuals)
+- [x] One Langfuse trace per question (`embed`, `search`, `model` spans, tokens and cost), off without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
 - [ ] Ingestion
 - [x] `POST /ask` and the demo page: `uv run uvicorn askmystuff.api:app`, 10 questions per hour per client
+- [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [ ] The 40 questions and the reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
-- [ ] The agent
+- [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
+- [x] The agent's memory: with `--user ID`, `remember_device` and `my_devices` keep the devices the user owns in `user_devices`, and each run starts knowing them
+- [ ] Prompt-injection tests and trajectory evaluation of the agent
 
 ## Run what exists
 
@@ -129,7 +133,7 @@ uv run python -m askmystuff.db migrate
 uv run pytest
 ```
 
-`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`.
+`fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
 
 ### The demo page
 

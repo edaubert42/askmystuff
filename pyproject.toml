@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.166.0",
+    "langfuse>=5.3.0",
     "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
     "pymupdf>=2.1",
@@ -51,11 +52,11 @@ name = "Stages import only the layers below them"
 type = "layers"
 containers = ["askmystuff"]
 layers = [
-    "api | (eval)",
+    "api | eval",
     "(ask) | (agent) | mcp_server",
     "retrieval | (ingest)",
     "db | llm | fetch",
-    "(tracing)",
+    "tracing",
 ]
 
 [[tool.importlinter.contracts]]

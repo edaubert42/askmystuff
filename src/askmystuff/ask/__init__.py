@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from askmystuff import llm, retrieval
+from askmystuff import llm, retrieval, tracing
 from askmystuff.ask import prompt
 from askmystuff.ask.prompt import Excerpt
 from askmystuff.llm import Completion
@@ -48,30 +48,60 @@ class Answer:
     timings: Timings
 
 
+def _hit_fields(hit: retrieval.Hit) -> dict[str, object]:
+    return {
+        "page": hit.page,
+        "score": hit.score,
+        "vector_rank": hit.vector_rank,
+        "text_rank": hit.text_rank,
+    }
+
+
 def ask(
     device_slug: str, question: str, mode: Mode = "rag", max_output_tokens: int | None = None
 ) -> Answer:
+    """Answer from the manual; one Langfuse trace per call when `tracing` is configured."""
+    if mode not in MODES:
+        raise AskError(f"unknown mode {mode!r}: use one of {', '.join(MODES)}")
+    with tracing.trace(device=device_slug, mode=mode, question=question) as root:
+        answer = _ask(device_slug, question, mode, max_output_tokens)
+        root.update(output=answer.text)
+    return answer
+
+
+def _ask(device_slug: str, question: str, mode: Mode, max_output_tokens: int | None) -> Answer:
     start = time.perf_counter()
     embed_s = search_s = 0.0  # `full` mode neither embeds nor searches
     if mode == "rag":
-        vector = llm.embed([question], task="query")[0]
+        with tracing.span("embed", input=question) as embed_span:
+            vector = llm.embed([question], task="query")[0]
+            embed_span.update(output={"dimensions": len(vector)})
         embed_s = time.perf_counter() - start
-        hits = retrieval.search(device_slug, question, vector, k=TOP_K)
+        with tracing.span("search", input=question) as search_span:
+            hits = retrieval.search(device_slug, question, vector, k=TOP_K)
+            search_span.update(output=[_hit_fields(h) for h in hits])
         search_s = time.perf_counter() - start - embed_s
         excerpts = [Excerpt(h.page, h.section, h.text) for h in hits]
-    elif mode == "full":
-        excerpts = [Excerpt(c.page, c.section, c.text) for c in retrieval.manual(device_slug)]
     else:
-        raise AskError(f"unknown mode {mode!r}: use one of {', '.join(MODES)}")
+        excerpts = [Excerpt(c.page, c.section, c.text) for c in retrieval.manual(device_slug)]
     if not excerpts:
         raise AskError(f"no chunk of device {device_slug!r}: unknown slug, or manual not ingested")
 
+    system = prompt.system_prompt(device_slug)
+    user = prompt.user_prompt(device_slug, excerpts, question)
     model_start = time.perf_counter()
-    completion = llm.complete(
-        prompt.system_prompt(device_slug),
-        prompt.user_prompt(device_slug, excerpts, question),
-        max_output_tokens=max_output_tokens,
-    )
+    with tracing.span(
+        "model",
+        as_type="generation",
+        input=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+    ) as model_span:
+        completion = llm.complete(system, user, max_output_tokens=max_output_tokens)
+        model_span.update(
+            output=completion.text,
+            model=completion.model,
+            usage_details={"input": completion.input_tokens, "output": completion.output_tokens},
+            cost_details={"total": completion.cost_usd},
+        )
     model_s = time.perf_counter() - model_start
 
     refused = prompt.is_refusal(completion.text)
