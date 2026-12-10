@@ -7,9 +7,11 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "langfuse>=5.3.0",
+    "lingua-language-detector>=2.2.0",
     "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
     "pymupdf>=2.1",
+    "pymupdf4llm>=2.1",
     "pyyaml>=6.0.4",
 ]
 
@@ -51,7 +53,7 @@ containers = ["askmystuff"]
 layers = [
     "(api) | eval",
     "(ask) | (agent) | mcp_server",
-    "retrieval | (ingest)",
+    "retrieval | ingest",
     "db | llm | fetch",
     "tracing",
 ]
