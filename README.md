@@ -78,7 +78,7 @@ The stages of `src/askmystuff/`. A stage with more than one file is a folder; ne
 ```text
 src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
-├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices
+├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices; every SQL statement of the API (the demo's list of devices, whether a device exists, the health check)
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      PDF pages to chunks and embeddings in the database: French pages, one chunk each
@@ -86,7 +86,7 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question (found when none is given, or the devices to choose from), the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, routes only (no SQL: a test fails on `.execute(`); static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
 └── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the benchmark of rag against full and its table
 ```
 
