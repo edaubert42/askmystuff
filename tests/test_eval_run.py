@@ -371,3 +371,121 @@ def test_an_earlier_file_that_is_not_a_result_is_an_error_before_anything_is_ask
 
     assert "bad.jsonl" in capsys.readouterr().err
     assert judge.calls == [] and not files["out"].exists()
+
+
+# --- issue #33: the command of CI, its comment and its exit code ---------------------------------
+
+
+def ci(files: dict[str, Path], name: str, *extra: str) -> int:
+    """`--subset ci --comment`, the CI subset being every question here, into its own folder."""
+    subset = files["out"].parent / "every_question.txt"
+    subset.write_text("\n".join(IDS) + "\n")
+    out = files["out"].parent / name
+    args = ["--questions", str(files["questions"]), "--subset-file", str(subset), "--out", str(out)]
+    return main([*args, "--subset", "ci", "--comment", str(out.with_suffix(".comment.md")), *extra])
+
+
+def ci_baseline(files: dict[str, Path], model: FakeModel) -> str:
+    """The baseline, written by the command of CI without `--compare`; the model is ready again."""
+    assert ci(files, "baseline") == 0
+    model.reset()
+    [path] = (files["out"].parent / "baseline").glob("*.jsonl")
+    return str(path)
+
+
+def comment(files: dict[str, Path], name: str) -> str:
+    return (files["out"].parent / f"{name}.comment.md").read_text(encoding="utf-8")
+
+
+def sections(text: str) -> dict[str, dict[str, list[str]]]:
+    """The comment's table of each mode: metric -> [baseline, this run, difference]."""
+    return {part.split("\n", 1)[0].strip(): cells(part) for part in text.split("### ")[1:]}
+
+
+def test_the_baseline_is_a_results_file_of_the_ci_subset_written_without_compare(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    baseline = ci_baseline(files, model)
+
+    got = [json.loads(line) for line in Path(baseline).read_text(encoding="utf-8").splitlines()]
+    assert [(r["id"], r["mode"]) for r in got] == [(q, m) for m in ("rag", "full") for q in IDS]
+    table = sections(comment(files, "baseline"))["rag"]
+    assert table["correctness"] == ["-", "0.75", "-"]  # nothing to compare with yet
+
+
+def test_the_comment_holds_each_metric_its_baseline_the_difference_and_the_noise_warning(
+    database: str,
+    model: FakeModel,
+    judge: FakeJudge,
+    files: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = ci_baseline(files, model)
+    model.reset(rag={1: ("Page un, je crois [phone p.1]", 0.05, 2.0)})
+    monkeypatch.setitem(VERDICTS, "Page un, je crois [phone p.1]", (False, False))
+
+    assert ci(files, "pr", "--compare", baseline) == 0
+
+    text = comment(files, "pr")
+    rag, full = sections(text)["rag"], sections(text)["full"]
+    assert rag["metric"] == ["baseline", "this run", "difference"]
+    assert rag["correctness"] == ["0.75", "0.50", "-0.25"]
+    assert rag["faithfulness"] == ["1.00", "0.75", "-0.25"]
+    assert rag["recall@5"] == ["0.67", "0.67", "+0.00"]
+    assert rag["correct refusals"] == ["1.00", "1.00", "+0.00"]
+    assert rag["median cost ($)"] == ["0.0250", "0.0350", "+0.0100"]
+    assert full["context_overflow"] == ["1", "1", "+0"]
+    assert full["recall@5"] == ["-", "-", "-"]
+    assert "With 40 questions, a 1 or 2 point gap is noise." in text
+    assert "No drop" in text
+
+
+def test_an_equal_run_passes(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    baseline = ci_baseline(files, model)
+
+    assert ci(files, "pr", "--compare", baseline) == 0
+
+
+def test_a_better_run_passes(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    with psycopg.connect(database, autocommit=True) as conn:
+        conn.execute("UPDATE chunks SET text = 'rien' WHERE page = 40")  # recall falls...
+        model.reset(rag={3: ("Inventé [phone p.1]", 0.04, 4.0)})  # ...and refusals too
+        baseline = ci_baseline(files, model)
+        conn.execute("UPDATE chunks SET text = 'antenne' WHERE page = 40")
+
+    assert ci(files, "pr", "--compare", baseline) == 0
+
+    rag = sections(comment(files, "pr"))["rag"]
+    assert rag["recall@5"][2].startswith("+") and rag["recall@5"][2] != "+0.00"
+    assert rag["correct refusals"] == ["0.00", "1.00", "+1.00"]
+
+
+def test_a_drop_in_recall_fails_and_the_comment_says_so(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    baseline = ci_baseline(files, model)
+    with psycopg.connect(database, autocommit=True) as conn:
+        conn.execute("UPDATE chunks SET text = 'rien'")  # page 40 loses its word
+
+    assert ci(files, "pr", "--compare", baseline) == 1
+
+    text = comment(files, "pr")
+    assert sections(text)["rag"]["recall@5"][2].startswith("-")
+    assert "Dropped: rag recall@5" in text
+
+
+def test_a_drop_in_correct_refusals_fails_and_the_comment_says_so(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    baseline = ci_baseline(files, model)
+    model.reset(rag={3: ("Inventé [phone p.1]", 0.04, 4.0)})
+
+    assert ci(files, "pr", "--compare", baseline) == 1
+
+    text = comment(files, "pr")
+    assert sections(text)["rag"]["correct refusals"] == ["1.00", "0.00", "-1.00"]
+    assert "Dropped: rag correct refusals" in text

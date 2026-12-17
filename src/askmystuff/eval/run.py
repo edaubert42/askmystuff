@@ -1,15 +1,16 @@
 """The benchmark: `rag` against `full` on the reference questions.
 
 Usage: uv run python -m askmystuff.eval.run [--mode rag] [--mode full] [--subset ci]
-           [--compare EARLIER.jsonl] [--questions F] [--subset-file F] [--out DIR]
+           [--compare EARLIER.jsonl] [--comment F.md] [--questions F] [--subset-file F] [--out DIR]
 
 Each question is asked in each mode (both by default), then judged: against the 5 chunks `rag`
 retrieved, and in `full` against the pages the answer cites. Writes `DIR/<date>-<backend>.jsonl`,
 a row per question and mode, and the table of `eval.report` next to it (`.md`), and prints it.
 A manual too long for the model is a `context_overflow` row, any other failed model call an
 `error` row; the run goes on. `--compare` prints each metric's difference with an earlier `.jsonl`
-and exits 1 when recall@5 or correct refusals dropped. Needs the ingested database and the keys
-of both backends of `llm.complete()`, one answers and the other judges.
+and exits 1 when recall@5 or correct refusals dropped; `--comment` writes the comment CI posts on a
+pull request (`eval.report.comment`). The CI baseline: `eval/README.md`. Needs the ingested
+database and the keys of both backends of `llm.complete()`, one answers and the other judges.
 """
 
 import argparse
@@ -105,6 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--mode", action="append", choices=MODES, help="rag and full by default")
     parser.add_argument("--subset", choices=["ci"], help="only the questions of the CI subset")
     parser.add_argument("--compare", type=Path, help="an earlier results .jsonl to compare with")
+    parser.add_argument("--comment", type=Path, help="where to write a pull request's comment")
     parser.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     parser.add_argument("--subset-file", type=Path, default=DEFAULT_SUBSET)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="where the results go")
@@ -134,10 +136,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     stem.with_suffix(".md").write_text(markdown, encoding="utf-8")
     print(markdown, end="")
-    if earlier is None:
+    before = report.summarize(earlier) if earlier is not None else None
+    if args.comment:
+        args.comment.write_text(report.comment(summary, before), encoding="utf-8")
+    if before is None:
         return 0
 
-    before = report.summarize(earlier)
     print(f"\ndifference with {args.compare}\n\n" + report.difference(summary, before), end="")
     if worse := report.dropped(summary, before):
         print(f"\ndropped: {', '.join(worse)}", file=sys.stderr)
