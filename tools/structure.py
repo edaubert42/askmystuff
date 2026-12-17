@@ -18,7 +18,7 @@ CHECKED = ("src", "tools")
 MAX_TEST_LINES = 600  # Twice MAX_LINES. A test file has no cap on the modules of its folder.
 # Test files already over MAX_TEST_LINES, frozen at their size. The list only shrinks: split the
 # file by what it tests, then remove its entry.
-FROZEN_TESTS = {"tests/test_api.py": 890}
+FROZEN_TESTS: dict[str, int] = {}
 
 
 def test_file_problems(root: Path) -> list[str]:
