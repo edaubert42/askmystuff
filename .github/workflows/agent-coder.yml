@@ -80,7 +80,7 @@ jobs:
             --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
             --effort high
             --max-turns 120
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*)"
             --disallowedTools "Agent,Task"
           prompt: |
             You are the coder agent of ${{ github.repository }}. Build issue #${{ steps.ready.outputs.issue }}.
@@ -99,9 +99,6 @@ jobs:
             5. Push the branch and open a PR with `gh pr create`, filling .github/pull_request_template.md (150 words at most),
                with `Closes #${{ steps.ready.outputs.issue }}`${{ steps.ready.outputs.hard == 'true' && ' and `--label hard`' || '' }}.
                Done when the PR is open and every gate passed locally.
-            Once `frontend/` exists, its gates are the steps of .github/workflows/frontend-ci.yml, run in `frontend/`
-            (`npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`). A new npm dependency
-            is a question for the owner: `npm install` is not one of your tools.
 
       # A coder that ends with neither a PR nor a comment would leave the issue waiting in silence.
       # The log hides the transcript (public repository); the report keeps only the denials and the last message.
