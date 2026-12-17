@@ -1,7 +1,8 @@
 """Fail when the code outgrows the layout written in the README's `## Layout` section.
 
 Checks that no Python file under src/ or tools/ is longer than MAX_LINES, that no folder there
-holds more than MAX_MODULES modules, and that every stage of src/askmystuff/ is in the layout.
+holds more than MAX_MODULES modules, that no file under tests/ is longer than MAX_TEST_LINES
+(unless frozen in FROZEN_TESTS), and that every stage of src/askmystuff/ is in the layout.
 Which stage may import which is checked by `lint-imports` (pyproject.toml).
 
 Usage: python tools/structure.py [ROOT]   (default .)
@@ -14,10 +15,36 @@ from pathlib import Path
 MAX_LINES = 300  # Largest file when set: tools/lesson.py, 260 lines.
 MAX_MODULES = 10  # Largest folder when set: tools/, 9 modules.
 CHECKED = ("src", "tools")
+MAX_TEST_LINES = 600  # Twice MAX_LINES. A test file has no cap on the modules of its folder.
+# Test files already over MAX_TEST_LINES, frozen at their size. The list only shrinks: split the
+# file by what it tests, then remove its entry.
+FROZEN_TESTS = {"tests/test_api.py": 890}
+
+
+def test_file_problems(root: Path) -> list[str]:
+    found: list[str] = []
+    advice = "split the file by what it tests"
+    for path in sorted((root / "tests").rglob("*.py")):
+        name = path.relative_to(root).as_posix()
+        lines = len(path.read_text().splitlines())
+        frozen = FROZEN_TESTS.get(name)
+        if frozen is None and lines > MAX_TEST_LINES:
+            found.append(f"{name}: {lines} lines, cap {MAX_TEST_LINES}; {advice}")
+        elif frozen is not None and lines > frozen:
+            found.append(f"{name}: {lines} lines, frozen at {frozen}; {advice}")
+        elif frozen is not None and lines <= MAX_TEST_LINES:
+            found.append(
+                f"{name}: {lines} lines, under the cap {MAX_TEST_LINES}; "
+                "remove its entry from FROZEN_TESTS in tools/structure.py"
+            )
+    for name in sorted(FROZEN_TESTS):
+        if not (root / name).is_file():
+            found.append(f"{name}: listed in FROZEN_TESTS but gone; remove its entry")
+    return found
 
 
 def problems(root: Path) -> list[str]:
-    found: list[str] = []
+    found: list[str] = test_file_problems(root)
     modules: Counter[Path] = Counter()
     for top in CHECKED:
         for path in sorted((root / top).rglob("*.py")):

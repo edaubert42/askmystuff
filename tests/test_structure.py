@@ -3,16 +3,18 @@ import sys
 from pathlib import Path
 
 import pytest
+import structure
 import yaml
-from structure import MAX_LINES, MAX_MODULES, main
+from structure import MAX_LINES, MAX_MODULES, MAX_TEST_LINES, main
 
 ROOT = Path(__file__).parents[1]
 CI = ROOT / ".github/workflows/ci.yml"
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository whose README lays out its one stage, `fetch.py`."""
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository whose README lays out its one stage, `fetch.py`, and no frozen test file."""
+    monkeypatch.setattr(structure, "FROZEN_TESTS", {})
     (tmp_path / "README.md").write_text("## Layout\n\n    fetch.py\n\n## Status\n")
     _write(tmp_path / "src/askmystuff/__init__.py", 1)
     _write(tmp_path / "src/askmystuff/fetch.py", 10)
@@ -46,9 +48,71 @@ def test_a_stage_missing_from_the_readme_layout_fails(repo: Path):
     assert main([str(repo)]) == 0
 
 
-def test_files_outside_src_and_tools_are_not_checked(repo: Path):
+def test_a_test_file_is_not_held_to_the_source_cap(repo: Path):
     _write(repo / "tests/test_big.py", MAX_LINES + 1)
     assert main([str(repo)]) == 0
+
+
+def test_a_test_file_over_the_test_cap_fails(repo: Path, capsys: pytest.CaptureFixture[str]):
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES)
+    assert main([str(repo)]) == 0
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES + 1)
+    assert main([str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"tests/test_big.py: {MAX_TEST_LINES + 1} lines, cap {MAX_TEST_LINES}" in out
+    assert "split the file by what it tests" in out
+
+
+def test_a_listed_test_file_is_allowed_up_to_its_listed_size(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setitem(structure.FROZEN_TESTS, "tests/test_big.py", MAX_TEST_LINES + 50)
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES + 50)
+    assert main([str(repo)]) == 0
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES + 20)
+    assert main([str(repo)]) == 0
+
+
+def test_a_listed_test_file_over_its_listed_size_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setitem(structure.FROZEN_TESTS, "tests/test_big.py", MAX_TEST_LINES + 50)
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES + 51)
+    assert main([str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"tests/test_big.py: {MAX_TEST_LINES + 51} lines, frozen at {MAX_TEST_LINES + 50}" in out
+
+
+def test_a_listed_test_file_now_under_the_cap_fails_until_unlisted(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setitem(structure.FROZEN_TESTS, "tests/test_big.py", MAX_TEST_LINES + 50)
+    _write(repo / "tests/test_big.py", MAX_TEST_LINES)
+    assert main([str(repo)]) == 1
+    assert "tests/test_big.py: " in capsys.readouterr().out
+    monkeypatch.delitem(structure.FROZEN_TESTS, "tests/test_big.py")
+    assert main([str(repo)]) == 0
+
+
+def test_a_listed_test_file_that_is_gone_fails_until_unlisted(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setitem(structure.FROZEN_TESTS, "tests/test_gone.py", MAX_TEST_LINES + 50)
+    assert main([str(repo)]) == 1
+    assert "tests/test_gone.py: " in capsys.readouterr().out
+    monkeypatch.delitem(structure.FROZEN_TESTS, "tests/test_gone.py")
+    assert main([str(repo)]) == 0
+
+
+def test_tests_have_no_cap_on_their_number_of_modules(repo: Path):
+    for i in range(MAX_MODULES + 5):
+        _write(repo / f"tests/test_{i}.py", 1)
+    assert main([str(repo)]) == 0
+
+
+def test_the_readme_gives_the_cap_on_test_files():
+    layout = (ROOT / "README.md").read_text().partition("## Layout")[2].split("\n## ")[0]
+    assert f"{MAX_TEST_LINES} lines" in layout
 
 
 def test_failure_names_the_path_and_the_cap(repo: Path, capsys: pytest.CaptureFixture[str]):

@@ -100,7 +100,7 @@ db | llm | fetch
 tracing
 ```
 
-CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
+CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a test file at 600 lines (`tests/test_api.py`, already over, is frozen at its size), a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
 
 ## Status
 
