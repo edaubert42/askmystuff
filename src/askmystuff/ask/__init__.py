@@ -46,6 +46,7 @@ class Answer:
     refused: bool  # the model replied NOT_FOUND
     completion: Completion
     timings: Timings
+    excerpts: list[Excerpt]  # what the prompt held: the 5 chunks of `rag`, the manual of `full`
 
 
 def _hit_fields(hit: retrieval.Hit) -> dict[str, object]:
@@ -116,4 +117,5 @@ def _ask(device_slug: str, question: str, mode: Mode, max_output_tokens: int | N
         refused=refused,
         completion=completion,
         timings=Timings(embed_s, search_s, model_s, time.perf_counter() - start),
+        excerpts=excerpts,
     )
