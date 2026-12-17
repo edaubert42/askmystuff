@@ -31,7 +31,7 @@ def test_the_ragga_button_sits_at_the_right_of_the_header_with_its_label(page: P
     expect(button).to_have_text("RAG… ragga ?", use_inner_text=True)
     expect(button.locator(".eq i")).to_have_count(3)
     expect(button.locator("svg use")).to_have_attribute("href", "#play")
-    github, box = page.locator("header nav a").bounding_box(), button.bounding_box()
+    github, box = page.locator("header nav a[href*=github]").bounding_box(), button.bounding_box()
     assert github and box and box["x"] > github["x"]
 
 

@@ -152,6 +152,18 @@ abbr { text-decoration: none; cursor: help; }
 .opt b { display: block; font-weight: 600; }
 .opt small { color: var(--muted); font-size: 13px; }
 
+/* the benchmark page: bars drawn by api/benchmark.py, coloured here so they follow the page */
+.mark { color: inherit; text-decoration: none; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.charts .card { margin-top: 0; padding: 20px 24px 16px; }
+.charts .label small { text-transform: none; letter-spacing: 0; margin-left: 8px; }
+.chart { display: block; width: 100%; height: auto; font: 13px var(--mono); }
+.chart .name { fill: var(--muted); }
+.chart .bar { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.chart .bar.full { stroke: var(--muted); }
+.chart .value { fill: var(--ink); font-weight: 600; }
+.facts { margin: 22px 4px 0; font-size: 14px; color: var(--muted); }
+
 footer { text-align: center; font-size: 13px; color: var(--muted); padding: 40px 24px 26px; }
 footer a { color: inherit; }
 footer span { margin: 0 8px; opacity: 0.5; }
@@ -166,6 +178,8 @@ footer span { margin: 0 8px; opacity: 0.5; }
   .q { font-size: 1.08rem; }
   .card { padding: 20px 20px 16px; }
   .trace, .trace.detecting, .opts { grid-template-columns: 1fr 1fr; }
+  .charts { grid-template-columns: 1fr; }
+  nav a[href*=github] { display: none; }  /* no room in the header; the footer links it */
   .try small { display: none; }
   .ragga .long { display: none; }
   .tune { left: 12px; right: 12px; width: auto; }
