@@ -4,8 +4,9 @@
 `rag` mode, or `{choose: [slug...]}` when the question names no device and the detection finds
 several (or none): the rule is `ask.auto.ask_auto`, the route only maps its result to HTTP.
 `GET /` serves the page (`static/page.html`, with `page.css` and `page.js` under
-`/static`, nothing loaded from outside the app), `GET /benchmark` the latest results as charts
-(`benchmark.py`), `GET /health` checks the database.
+`/static`, nothing loaded from outside the app), with under its field the strip of the whole
+manual against rag when the latest results have both modes (`race.py`), `GET /benchmark` the
+latest results as charts (`benchmark.py`), `GET /health` checks the database.
 Each client IP (the first `X-Forwarded-For` address, else the socket's) may ask 10 questions an
 hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens. A failed model call is a 502 with a
 fixed text; the provider's message goes to the log (`askmystuff.api`, `ERROR`), not to the page.
@@ -24,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from askmystuff import db
-from askmystuff.api import benchmark
+from askmystuff.api import benchmark, race
 from askmystuff.api.limiter import RateLimiter
 from askmystuff.ask import AskError
 from askmystuff.ask.auto import Choose, Resolved, ask_auto
@@ -136,7 +137,8 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def page() -> str:
-        return (STATIC / "page.html").read_text(encoding="utf-8")
+        html = (STATIC / "page.html").read_text(encoding="utf-8")
+        return html.replace("<!--race-->", race.render(results_dir))
 
     @app.get("/benchmark", response_class=HTMLResponse)
     def benchmark_page() -> str:

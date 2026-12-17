@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -29,6 +30,53 @@ DETECT_S = 0.05  # how long the fake detection takes
 GITHUB = "https://github.com/edaubert42/askmystuff"
 TRACK = "https://open.spotify.com/embed/track/7gQn565GPnnoKUcKQ2FSxB"  # Raggamuffin
 OpenPage = Callable[..., Page]
+Write = Callable[..., Path]  # the `write` fixture: a results file in the app's results folder
+
+
+def row(
+    mode: str,
+    qid: str,
+    kind: str,
+    correct: bool,
+    seconds: float,
+    cost: float,
+    *,
+    hit: bool | None = None,
+    refused: bool = False,
+    status: str = "ok",
+    model: str = "gemini-test",
+) -> dict[str, Any]:
+    """One line of a results file, as `eval.run` writes it."""
+    ok = status == "ok"
+    return {
+        "id": qid,
+        "device": "epson-ecotank-et-2830",
+        "type": kind,
+        "mode": mode,
+        "status": status,
+        "refused": refused if ok else None,
+        "verdict": {"correct": correct, "faithful": True, "reason": "x"} if ok else None,
+        "recall_hit": hit,
+        "timings": {"total_s": seconds} if ok else None,
+        "cost_usd": cost if ok else None,
+        "model": model if ok else None,
+    }
+
+
+# rag: correctness 3/5 = 60 %, refusals 1/2 = 50 %, recall@5 2/3 = 67 %, median 3 s, median $0.0020
+# full: correctness 2/5 = 40 %, refusals 2/2 = 100 %, median 9 s, median $0.0310
+RESULTS = [
+    row("rag", "q1", "single", True, 2.0, 0.001, hit=True),
+    row("rag", "q2", "single", True, 4.0, 0.003, hit=True),
+    row("rag", "q3", "two_page", False, 6.0, 0.002, hit=False),
+    row("rag", "q4", "no_answer", True, 1.0, 0.001, refused=True),
+    row("rag", "q5", "trap", False, 3.0, 0.002, refused=False),
+    row("full", "q1", "single", True, 8.0, 0.030),
+    row("full", "q2", "single", False, 9.0, 0.031),
+    row("full", "q3", "two_page", False, 10.0, 0.032),
+    row("full", "q4", "no_answer", True, 7.0, 0.029, refused=True),
+    row("full", "q5", "trap", False, 11.0, 0.033, refused=True),
+]
 
 
 def vec(*weights: float) -> list[float]:

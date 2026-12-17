@@ -86,7 +86,7 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question (found when none is given, or the devices to choose from), the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, routes only (no SQL: a test fails on `.execute(`); /benchmark draws the latest `eval/results/*.jsonl` as SVG bars (benchmark.py); static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, routes only (no SQL: a test fails on `.execute(`); /benchmark draws the latest `eval/results/*.jsonl` as SVG bars (benchmark.py, the one reader of the results); the home page's strip of the whole manual against rag comes from the same file (race.py); static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
 └── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the benchmark of rag against full and its table, the agent's trajectory; planned: the other metrics
 ```
 
