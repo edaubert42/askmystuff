@@ -144,7 +144,8 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
-          allowed_bots: claude[bot]
+          # agent-merge.yml starts this job with GITHUB_TOKEN, so the actor is github-actions[bot].
+          allowed_bots: github-actions[bot]
           restrict_untrusted_prs: "false"
           claude_args: |
             --model claude-sonnet-5-5
