@@ -203,6 +203,14 @@ def test_the_fixer_merges_main_into_an_agent_branch_on_request():
     assert "git merge origin/main" in FIXER.read_text()
 
 
+def test_the_fixer_accepts_a_conflict_handed_over_by_the_merge_workflow():
+    """`gh workflow run` with GITHUB_TOKEN makes github-actions[bot] the actor; the action refuses
+    a bot it was not told to allow, and the conflict is never resolved."""
+    steps = yaml.safe_load(FIXER.read_text())["jobs"]["on-conflict"]["steps"]
+    agents = [s for s in steps if "claude-code-action" in s.get("uses", "")]
+    assert agents and all(s["with"]["allowed_bots"] == "github-actions[bot]" for s in agents)
+
+
 def test_the_sweep_hands_every_agent_pr_in_conflict_to_the_fixer(tmp_path: Path):
     """GitHub runs no CI on a PR in conflict, so nothing else would ever wake it up."""
     workflow = yaml.safe_load(WORKFLOW.read_text())
