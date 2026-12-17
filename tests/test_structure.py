@@ -124,3 +124,18 @@ def test_an_import_inside_a_function_fails_ruff(package: Path):
     result = _tool("ruff", "check", "askmystuff", cwd=package)
     assert result.returncode != 0
     assert "PLC0415" in result.stdout
+
+
+def test_a_function_with_six_arguments_fails_ruff(package: Path):
+    (package / "askmystuff/llm/wide.py").write_text("def f(a, b, c, d, e, g):\n    return a\n")
+    result = _tool("ruff", "check", "askmystuff", cwd=package)
+    assert result.returncode != 0
+    assert "PLR0913" in result.stdout
+
+
+def test_a_function_of_complexity_eleven_fails_ruff(package: Path):
+    branches = "".join(f"    if x == {i}:\n        return {i}\n" for i in range(10))
+    (package / "askmystuff/llm/tangled.py").write_text(f"def f(x):\n{branches}    return x\n")
+    result = _tool("ruff", "check", "askmystuff", cwd=package)
+    assert result.returncode != 0
+    assert "C901" in result.stdout

@@ -118,6 +118,21 @@ def client_ip(request: Request) -> str:
     return forwarded or (request.client.host if request.client else "unknown")
 
 
+def answer_question(limiter: RateLimiter, body: Question, ip: str) -> AnswerOut | ChooseOut:
+    if not limiter.allow(ip):
+        raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
+    if body.device is not None:
+        with db.connect() as conn:
+            known = conn.execute("SELECT 1 FROM devices WHERE slug = %s", (body.device,)).fetchone()
+        if known is None:
+            raise HTTPException(404, f"unknown device {body.device!r}")
+    try:
+        result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
+    except AskError as error:
+        raise HTTPException(404, str(error)) from error
+    return ChooseOut(choose=result.slugs) if isinstance(result, Choose) else to_json(result)
+
+
 def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
     app = FastAPI(title="askmystuff", docs_url=None, redoc_url=None)
     limiter = RateLimiter(ASK_LIMIT, WINDOW_S, clock)
@@ -148,20 +163,7 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
 
     @app.post("/ask")
     def answer(body: Question, request: Request) -> AnswerOut | ChooseOut:
-        if not limiter.allow(client_ip(request)):
-            raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
-        if body.device is not None:
-            with db.connect() as conn:
-                known = conn.execute(
-                    "SELECT 1 FROM devices WHERE slug = %s", (body.device,)
-                ).fetchone()
-            if known is None:
-                raise HTTPException(404, f"unknown device {body.device!r}")
-        try:
-            result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
-        except AskError as error:
-            raise HTTPException(404, str(error)) from error
-        return ChooseOut(choose=result.slugs) if isinstance(result, Choose) else to_json(result)
+        return answer_question(limiter, body, client_ip(request))
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
