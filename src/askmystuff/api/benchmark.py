@@ -119,8 +119,8 @@ def read_results(path: Path) -> list[Row]:
 
 def facts(rows: Sequence[Row], path: Path) -> str:
     """What the numbers rest on: the questions, the model, the date (the file's name), the noise."""
-    questions = len({r["id"] for r in rows})
-    models = sorted({r["model"] for r in rows if r["status"] == "ok" and r["model"]})
+    questions = len({r.get("id") for r in rows})
+    models = sorted({str(r["model"]) for r in rows if r["status"] == "ok" and r.get("model")})
     return (
         f'<div class="facts"><p>{questions} question{"s" if questions > 1 else ""}'
         f" · modèle : {escape(', '.join(models) or '-')} · lancé le {escape(path.name[:10])}</p>"
