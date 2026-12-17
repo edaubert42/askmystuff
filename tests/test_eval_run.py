@@ -342,6 +342,21 @@ def test_compare_exits_1_when_recall_dropped(
     assert diff["recall@5"][0].startswith("-")
 
 
+def test_compare_exits_1_when_every_question_failed_and_nothing_is_measured_any_more(
+    ran: dict[str, Path],
+    model: FakeModel,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model.reset(rag={i: llm.LLMError("Gemini API failed with HTTP 503") for i in range(4)})
+
+    code, diff = compare(ran, tmp_path, capsys)
+
+    assert code == 1
+    assert diff["answered"] == ["-4", "+0"]
+    assert diff["recall@5"] == ["-", "-"]  # nothing to subtract, but a drop all the same
+
+
 def test_an_earlier_file_that_is_not_a_result_is_an_error_before_anything_is_asked(
     database: str,
     model: FakeModel,

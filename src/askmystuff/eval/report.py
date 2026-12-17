@@ -104,12 +104,19 @@ def difference(new: Summary, old: Summary) -> str:
 
 
 def dropped(new: Summary, old: Summary) -> list[str]:
-    """The `mode metric` pairs of recall@5 and correct refusals that fell below the earlier run."""
+    """The `mode metric` pairs of recall@5 and correct refusals that fell below the earlier run.
+
+    A metric measured then and not any more (every question failed) fell as far as it can.
+    """
     return [
         f"{mode} {label}"
         for mode in new
         for label in DROPS
-        if (now := new[mode][label]) is not None
-        and (before := old.get(mode, {}).get(label)) is not None
-        and now < before - EPSILON
+        if _fell(new[mode][label], old.get(mode, {}).get(label))
     ]
+
+
+def _fell(now: float | None, before: float | None) -> bool:
+    if before is None:
+        return False
+    return now is None or now < before - EPSILON
