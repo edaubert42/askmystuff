@@ -13,7 +13,7 @@ from typing import Any
 
 from askmystuff.eval.judge import UNANSWERABLE
 
-__all__ = ["NOISE", "difference", "dropped", "summarize", "table"]
+__all__ = ["NOISE", "comment", "difference", "dropped", "summarize", "table"]
 
 Row = dict[str, Any]
 Summary = dict[str, dict[str, float | None]]
@@ -82,25 +82,56 @@ def render(modes: list[str], cell: Callable[[str, str, str], str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def table(summary: Summary) -> str:
-    def cell(mode: str, label: str, fmt: str) -> str:
-        value = summary[mode][label]
-        return "-" if value is None else format(value, fmt)
+def _show(value: float | None, fmt: str) -> str:
+    return "-" if value is None else format(value, fmt)
 
-    return render(list(summary), cell)
+
+def _gap(value: float | None, before: float | None, fmt: str) -> str:
+    """`value - before`, signed; `-` when either has no value."""
+    if value is None or before is None:
+        return "-"
+    gap = value - before
+    return format(0 if abs(gap) < EPSILON else gap, f"+{fmt}")
+
+
+def table(summary: Summary) -> str:
+    return render(list(summary), lambda mode, label, fmt: _show(summary[mode][label], fmt))
 
 
 def difference(new: Summary, old: Summary) -> str:
     """The table of `new` minus `old`; `-` when either has no value."""
 
     def cell(mode: str, label: str, fmt: str) -> str:
-        value, before = new[mode][label], old.get(mode, {}).get(label)
-        if value is None or before is None:
-            return "-"
-        gap = value - before
-        return format(0 if abs(gap) < EPSILON else gap, f"+{fmt}")
+        return _gap(new[mode][label], old.get(mode, {}).get(label), fmt)
 
     return render(list(new), cell)
+
+
+def comment(new: Summary, old: Summary | None) -> str:
+    """A pull request's comment: what dropped, then per mode each metric, its baseline (`old`),
+    its value and the difference, then the noise warning. Without a baseline, those are `-`."""
+    if old is None:
+        verdict = "No baseline to compare with."
+    elif worse := dropped(new, old):
+        verdict = f"**Dropped: {', '.join(worse)}.** The check fails."
+    else:
+        verdict = "No drop in recall@5 or correct refusals."
+    lines = ["## Evaluation", "", verdict]
+    for mode in new:
+        before = (old or {}).get(mode, {})
+        lines += [
+            "",
+            f"### {mode}",
+            "",
+            "| metric | baseline | this run | difference |",
+            "|---|---|---|---|",
+        ]
+        for label, fmt in METRICS:
+            value, base = new[mode][label], before.get(label)
+            lines.append(
+                f"| {label} | {_show(base, fmt)} | {_show(value, fmt)} | {_gap(value, base, fmt)} |"
+            )
+    return "\n".join([*lines, "", NOISE]) + "\n"
 
 
 def dropped(new: Summary, old: Summary) -> list[str]:
