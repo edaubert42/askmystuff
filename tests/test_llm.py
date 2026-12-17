@@ -374,15 +374,35 @@ def test_embed_checks_the_number_of_vectors_returned(http: FakeHttp):
 # --- max_output_tokens: the cap on one answer --------------------------------------------------
 
 
-def test_gemini_caps_the_output_tokens_when_asked(http: FakeHttp, monkeypatch: pytest.MonkeyPatch):
+def test_gemini_capped_answer_does_not_think_so_the_cap_bounds_the_answer_alone(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
     http.replies.append(gemini_reply())
     llm.complete("system", "prompt", max_output_tokens=300)
     llm.complete("system", "prompt")
 
     capped, uncapped = (call[2] for call in http.calls)
-    assert capped["generationConfig"] == {"maxOutputTokens": 300}
+    # Gemini counts thinking tokens inside maxOutputTokens: thinking would eat the answer's cap.
+    assert capped["generationConfig"] == {
+        "maxOutputTokens": 300,
+        "thinkingConfig": {"thinkingBudget": 0},
+    }
     assert "generationConfig" not in uncapped
+
+
+def test_gemini_answer_cut_by_the_token_limit_raises_instead_of_passing_as_complete(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    cut = gemini_reply(text="Hold the button [bose-qc-ultra-headphones p.5", out=300)
+    cut["candidates"][0]["finishReason"] = "MAX_TOKENS"
+    whole = gemini_reply(text="Hold it 3 seconds.")
+    whole["candidates"][0]["finishReason"] = "STOP"
+    http.replies = [cut, whole]
+    with pytest.raises(llm.LLMError, match="MAX_TOKENS"):
+        llm.complete("system", "prompt", max_output_tokens=300)
+    assert llm.complete("system", "prompt", max_output_tokens=300).text == "Hold it 3 seconds."
 
 
 # --- the real services: skipped when not available -------------------------------------------

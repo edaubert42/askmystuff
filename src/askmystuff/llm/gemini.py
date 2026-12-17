@@ -73,12 +73,24 @@ def complete(
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
     }
     if max_output_tokens is not None:
-        body["generationConfig"] = {"maxOutputTokens": max_output_tokens}
+        # Gemini counts thinking tokens inside maxOutputTokens: a capped call does not think, so
+        # the cap bounds the answer alone.
+        # shortcut: thinkingBudget 0 is measured on gemini-3.8-flash, not documented for it (its
+        # documented levels are low, medium, high); if the API rejects it, use thinkingLevel
+        # "low" and add room for thinking to the cap.
+        body["generationConfig"] = {
+            "maxOutputTokens": max_output_tokens,
+            "thinkingConfig": {"thinkingBudget": 0},
+        }
     start = time.perf_counter()
     reply = _call(f"models/{model}:generateContent", body)
     latency_s = time.perf_counter() - start
     try:
-        parts: list[dict[str, Any]] = reply["candidates"][0]["content"]["parts"]
+        candidate: dict[str, Any] = reply["candidates"][0]
+        if candidate.get("finishReason") == "MAX_TOKENS":
+            # A cut answer breaks its last citation: an error, never a complete-looking answer.
+            raise LLMError(f"Gemini answer cut by MAX_TOKENS (cap: {max_output_tokens})")
+        parts: list[dict[str, Any]] = candidate["content"]["parts"]
         text = "".join(part.get("text", "") for part in parts)
         usage: dict[str, int] = reply["usageMetadata"]
         input_tokens = usage["promptTokenCount"]
