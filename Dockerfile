@@ -11,6 +11,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project
 
 COPY src ./src
+COPY eval ./eval
 RUN uv sync --locked --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
