@@ -33,6 +33,12 @@ def complete(system: str, prompt: str, model: str | None = None) -> Completion:
         "--tools",
         "",
         "--no-session-persistence",
+        # Not the developer's settings, MCP servers or skills: their hooks and plugins would
+        # add text to the prompt and to the answer.
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
         "--model",
         model,
     ]

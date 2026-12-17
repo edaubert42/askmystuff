@@ -151,6 +151,17 @@ def test_claude_cli_runs_print_mode_json_with_system_prompt_and_no_tools(claude:
     assert "How do I reset it?" not in args
 
 
+def test_claude_cli_runs_without_the_developers_settings_mcp_servers_and_skills(
+    claude: FakeClaude,
+):
+    llm.complete("s", "p")
+    args = claude.calls[0][0]
+    # Otherwise a developer's hooks and plugins add text to the prompt and to the answer.
+    assert flag_value(args, "--setting-sources") == ""
+    assert "--strict-mcp-config" in args
+    assert "--disable-slash-commands" in args
+
+
 def test_claude_cli_default_model_is_sonnet_and_model_can_be_chosen(claude: FakeClaude):
     llm.complete("s", "p")
     assert flag_value(claude.calls[0][0], "--model") == "claude-sonnet-5-5"
@@ -417,3 +428,20 @@ def test_real_gemini_answers_and_embeds(monkeypatch: pytest.MonkeyPatch):
     vectors = llm.embed(["bonjour", "au revoir"], "document")
     assert len(vectors) == 2
     assert {len(v) for v in vectors} == {768}
+
+
+def test_embedding_documents_waits_out_the_per_minute_quota(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
+    waits: list[float] = []
+    monkeypatch.setattr(gemini, "_sleep", waits.append)
+    http.replies = [gemini.HttpError(429, "quota"), gemini.HttpError(429, "quota"), embed_reply(1)]
+    assert len(llm.embed(["page"], "document")) == 1
+    assert waits[-1] > 60  # the free tier's quota is per minute
+
+
+def test_embedding_a_question_does_not_wait_for_the_quota(http: FakeHttp):
+    http.replies = [gemini.HttpError(429, "quota")] * 3
+    with pytest.raises(llm.LLMError, match="429"):
+        llm.embed(["x"], "query")
+    assert len(http.calls) == 2
