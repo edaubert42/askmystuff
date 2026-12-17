@@ -15,7 +15,7 @@ from collections import Counter
 
 CODE_LIMIT = 200
 TEST_LIMIT = 400
-IGNORED = {"uv.lock", "frontend/package-lock.json"}
+IGNORED = {"uv.lock"}
 FORMAT_OFF = "# fmt: skip"
 
 

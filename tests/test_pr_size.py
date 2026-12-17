@@ -46,7 +46,7 @@ def test_code_and_tests_are_each_counted_against_their_own_limit(repo: Path):
 
 
 def test_lock_files_are_not_counted(repo: Path):
-    _commit(repo, {"src/a.py": CODE_LIMIT, "uv.lock": 900, "frontend/package-lock.json": 900})
+    _commit(repo, {"src/a.py": CODE_LIMIT, "uv.lock": 900})
     assert main(["main"]) == 0
 
 
