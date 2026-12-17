@@ -6,9 +6,11 @@ several (or none): the rule is `ask.auto.ask_auto`, the route only maps its resu
 `GET /` serves the page (`static/page.html`, with `page.css` and `page.js` under
 `/static`, nothing loaded from outside the app), `GET /health` checks the database.
 Each client IP (the first `X-Forwarded-For` address, else the socket's) may ask 10 questions an
-hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens.
+hour, and an answer is capped at `MAX_OUTPUT_TOKENS` tokens. A failed model call is a 502 with a
+fixed text; the provider's message goes to the log (`askmystuff.api`, `ERROR`), not to the page.
 """
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,6 +30,8 @@ from askmystuff.ask.auto import Choose, Resolved, ask_auto
 from askmystuff.llm import LLMError
 
 __all__ = ["ASK_LIMIT", "MAX_OUTPUT_TOKENS", "app", "create_app"]
+
+log = logging.getLogger(__name__)
 
 ASK_LIMIT = 10  # questions per client per hour
 WINDOW_S = 3600.0
@@ -118,12 +122,28 @@ def client_ip(request: Request) -> str:
     return forwarded or (request.client.host if request.client else "unknown")
 
 
+def answer_question(limiter: RateLimiter, body: Question, ip: str) -> AnswerOut | ChooseOut:
+    if not limiter.allow(ip):
+        raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
+    if body.device is not None:
+        with db.connect() as conn:
+            known = conn.execute("SELECT 1 FROM devices WHERE slug = %s", (body.device,)).fetchone()
+        if known is None:
+            raise HTTPException(404, f"unknown device {body.device!r}")
+    try:
+        result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
+    except AskError as error:
+        raise HTTPException(404, str(error)) from error
+    return ChooseOut(choose=result.slugs) if isinstance(result, Choose) else to_json(result)
+
+
 def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
     app = FastAPI(title="askmystuff", docs_url=None, redoc_url=None)
     limiter = RateLimiter(ASK_LIMIT, WINDOW_S, clock)
 
     @app.exception_handler(LLMError)
     def model_failed(request: Request, error: LLMError) -> JSONResponse:
+        log.error("the model could not answer: %s", error)
         return JSONResponse({"detail": "the model could not answer, try again"}, status_code=502)
 
     @app.exception_handler(db.DatabaseError)
@@ -148,20 +168,7 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
 
     @app.post("/ask")
     def answer(body: Question, request: Request) -> AnswerOut | ChooseOut:
-        if not limiter.allow(client_ip(request)):
-            raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
-        if body.device is not None:
-            with db.connect() as conn:
-                known = conn.execute(
-                    "SELECT 1 FROM devices WHERE slug = %s", (body.device,)
-                ).fetchone()
-            if known is None:
-                raise HTTPException(404, f"unknown device {body.device!r}")
-        try:
-            result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
-        except AskError as error:
-            raise HTTPException(404, str(error)) from error
-        return ChooseOut(choose=result.slugs) if isinstance(result, Choose) else to_json(result)
+        return answer_question(limiter, body, client_ip(request))
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

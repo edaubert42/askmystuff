@@ -100,7 +100,7 @@ db | llm | fetch
 tracing
 ```
 
-CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
+CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a test file at 600 lines (a file already over would be frozen at its size in `FROZEN_TESTS`; none is), a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
 
 ## Status
 
@@ -140,6 +140,8 @@ uv run pytest
 ```
 
 Tests marked `live` call the real model and are skipped unless `ASKMYSTUFF_LIVE=1`: `ASKMYSTUFF_LIVE=1 uv run pytest -m live` runs the prompt-injection cases with the backend of `ASKMYSTUFF_LLM`.
+
+On Gemini's free tier, `ingest` waits out the embedding quota per minute (100 texts); the quota per day (1,000 texts, seen on 2026-12-17) is under the 8 manuals' 1,050 or so pages, so the last manual waits for the next day.
 
 `fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `ingest [slug ...]` replaces the chunks of the manuals it is given (all by default), each in one transaction. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
 
@@ -184,7 +186,7 @@ Coding agents build askmystuff from GitHub issues, in GitHub Actions (`.github/w
 
 Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
 
-An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (about 400 lines and 150 words at most).
+An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
 
 Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
 

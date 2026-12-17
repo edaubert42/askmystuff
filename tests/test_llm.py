@@ -151,6 +151,17 @@ def test_claude_cli_runs_print_mode_json_with_system_prompt_and_no_tools(claude:
     assert "How do I reset it?" not in args
 
 
+def test_claude_cli_runs_without_the_developers_settings_mcp_servers_and_skills(
+    claude: FakeClaude,
+):
+    llm.complete("s", "p")
+    args = claude.calls[0][0]
+    # Otherwise a developer's hooks and plugins add text to the prompt and to the answer.
+    assert flag_value(args, "--setting-sources") == ""
+    assert "--strict-mcp-config" in args
+    assert "--disable-slash-commands" in args
+
+
 def test_claude_cli_default_model_is_sonnet_and_model_can_be_chosen(claude: FakeClaude):
     llm.complete("s", "p")
     assert flag_value(claude.calls[0][0], "--model") == "claude-sonnet-5-5"
@@ -406,15 +417,35 @@ def test_embed_checks_the_number_of_vectors_returned(http: FakeHttp):
 # --- max_output_tokens: the cap on one answer --------------------------------------------------
 
 
-def test_gemini_caps_the_output_tokens_when_asked(http: FakeHttp, monkeypatch: pytest.MonkeyPatch):
+def test_gemini_capped_answer_does_not_think_so_the_cap_bounds_the_answer_alone(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
     http.replies.append(gemini_reply())
     llm.complete("system", "prompt", max_output_tokens=300)
     llm.complete("system", "prompt")
 
     capped, uncapped = (call[2] for call in http.calls)
-    assert capped["generationConfig"] == {"maxOutputTokens": 300}
+    # Gemini counts thinking tokens inside maxOutputTokens: thinking would eat the answer's cap.
+    assert capped["generationConfig"] == {
+        "maxOutputTokens": 300,
+        "thinkingConfig": {"thinkingBudget": 0},
+    }
     assert "generationConfig" not in uncapped
+
+
+def test_gemini_answer_cut_by_the_token_limit_raises_instead_of_passing_as_complete(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
+    cut = gemini_reply(text="Hold the button [bose-qc-ultra-headphones p.5", out=300)
+    cut["candidates"][0]["finishReason"] = "MAX_TOKENS"
+    whole = gemini_reply(text="Hold it 3 seconds.")
+    whole["candidates"][0]["finishReason"] = "STOP"
+    http.replies = [cut, whole]
+    with pytest.raises(llm.LLMError, match="MAX_TOKENS"):
+        llm.complete("system", "prompt", max_output_tokens=300)
+    assert llm.complete("system", "prompt", max_output_tokens=300).text == "Hold it 3 seconds."
 
 
 # --- the real services: skipped when not available -------------------------------------------
@@ -449,3 +480,20 @@ def test_real_gemini_answers_and_embeds(monkeypatch: pytest.MonkeyPatch):
     vectors = llm.embed(["bonjour", "au revoir"], "document")
     assert len(vectors) == 2
     assert {len(v) for v in vectors} == {768}
+
+
+def test_embedding_documents_waits_out_the_per_minute_quota(
+    http: FakeHttp, monkeypatch: pytest.MonkeyPatch
+):
+    waits: list[float] = []
+    monkeypatch.setattr(gemini, "_sleep", waits.append)
+    http.replies = [gemini.HttpError(429, "quota"), gemini.HttpError(429, "quota"), embed_reply(1)]
+    assert len(llm.embed(["page"], "document")) == 1
+    assert waits[-1] > 60  # the free tier's quota is per minute
+
+
+def test_embedding_a_question_does_not_wait_for_the_quota(http: FakeHttp):
+    http.replies = [gemini.HttpError(429, "quota")] * 3
+    with pytest.raises(llm.LLMError, match="429"):
+        llm.embed(["x"], "query")
+    assert len(http.calls) == 2

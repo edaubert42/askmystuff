@@ -16,7 +16,7 @@ on:
   pull_request_review:
     types: [submitted]
   workflow_run: # zizmor: ignore[dangerous-triggers] same-repository agent branches only
-    workflows: [CI, Frontend]
+    workflows: [CI]
     types: [completed]
   workflow_dispatch: # started by agent-merge.yml
     inputs:
@@ -63,11 +63,11 @@ jobs:
             --model ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
             --effort high
             --max-turns 80
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*),Bash(gh run list:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*),Bash(gh run list:*)"
             --disallowedTools "Agent,Task"
 
   on-ci-failure:
-    # CI and Frontend can both fail on one push: one fixer at a time per branch.
+    # One fixer at a time per branch.
     concurrency:
       group: agent-fixer-ci-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
@@ -107,7 +107,7 @@ jobs:
             --model claude-sonnet-5-5
             --effort high
             --max-turns 60
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh run view:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh run view:*),Bash(gh pr view:*),Bash(gh pr comment:*)"
             --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. CI run ${{ github.event.workflow_run.id }} failed
@@ -150,7 +150,7 @@ jobs:
             --model claude-sonnet-5-5
             --effort high
             --max-turns 60
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr comment:*)"
             --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. Branch `${{ inputs.branch }}`, which you have
@@ -229,7 +229,7 @@ jobs:
             --model ${{ steps.verdicts.outputs.count == 2 && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
             --effort high
             --max-turns 80
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(docker compose:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*)"
             --disallowedTools "Agent,Task"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. The reviewer asked for changes on
