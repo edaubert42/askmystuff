@@ -83,6 +83,23 @@ abbr { text-decoration: none; cursor: help; }
 .chip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
 .chip[aria-pressed=true] svg { color: var(--accent); }
 
+/* rag against the whole manual, from the latest results; a bar is the mode's latency over the slower one's */
+.race { max-width: 600px; margin: 30px auto 0; font: 12px var(--mono); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 18px 10px; }
+.race-title { color: var(--ink); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+.lane { display: grid; grid-template-columns: 170px 1fr 110px; align-items: center; gap: 14px; padding: 5px 0; }
+.who, .num { color: var(--ink); font-size: 13px; }
+.num { text-align: right; }
+.who small, .num small { display: block; color: var(--muted); font-size: 11px; }
+.me .who { color: var(--accent-ink); }
+.track { height: 6px; border-radius: 6px; background: var(--grid); overflow: hidden; }
+.track .bar { display: block; height: 100%; border-radius: 6px; background: var(--muted); opacity: .55;
+  animation: fill 1.2s ease-out both; }
+.me .bar { background: var(--accent); opacity: 1; box-shadow: 0 0 10px var(--accent); }
+@keyframes fill { from { width: 0; } }
+.race-note { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; text-decoration: none; }
+.race-note:hover { color: var(--ink); }
+
 .try { margin: 34px auto 0; max-width: 600px; }
 .try button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 4px;
   background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
@@ -93,7 +110,7 @@ abbr { text-decoration: none; cursor: help; }
 .try button:hover span { color: var(--accent-ink); }
 
 /* after a question */
-.asked .hero, .asked .try { display: none; }
+.asked .hero, .asked .try, .asked .race { display: none; }
 .asked main { padding-top: 5vh; }
 .asked .chips { display: none; }
 .asked.picking .chips { display: flex; }
@@ -181,6 +198,8 @@ footer span { margin: 0 8px; opacity: 0.5; }
   .charts { grid-template-columns: 1fr; }
   nav a[href*=github] { display: none; }  /* no room in the header; the footer links it */
   .try small { display: none; }
+  .lane { grid-template-columns: 1fr 96px; }
+  .track { grid-column: 1 / -1; order: 3; }
   .ragga .long { display: none; }
   .tune { left: 12px; right: 12px; width: auto; }
 }

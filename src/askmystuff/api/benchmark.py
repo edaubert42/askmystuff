@@ -117,23 +117,39 @@ def read_results(path: Path) -> list[Row]:
     return rows
 
 
+def latest(results_dir: Path) -> tuple[Path, list[Row]] | None:
+    """The last results file and its rows: the one reader of the results, for every page.
+
+    None when there is no file or the last one is not a results file.
+    """
+    try:  # a missing folder globs to nothing
+        path = sorted(results_dir.glob("*.jsonl"))[-1]
+        return path, read_results(path)
+    except (IndexError, ValueError):
+        return None
+
+
+def questions(rows: Sequence[Row]) -> str:
+    """How many questions a run asked, worded: "5 questions"."""
+    count = len({r.get("id") for r in rows})
+    return f"{count} question{'s' if count > 1 else ''}"
+
+
 def facts(rows: Sequence[Row], path: Path) -> str:
     """What the numbers rest on: the questions, the model, the date (the file's name), the noise."""
-    questions = len({r.get("id") for r in rows})
     models = sorted({str(r["model"]) for r in rows if r["status"] == "ok" and r.get("model")})
     return (
-        f'<div class="facts"><p>{questions} question{"s" if questions > 1 else ""}'
+        f'<div class="facts"><p>{questions(rows)}'
         f" · modèle : {escape(', '.join(models) or '-')} · lancé le {escape(path.name[:10])}</p>"
         f"<p>{NOISE}</p></div>"
     )
 
 
 def body(results_dir: Path) -> str:
-    try:  # a missing folder globs to nothing
-        path = sorted(results_dir.glob("*.jsonl"))[-1]
-        rows = read_results(path)
-    except (IndexError, ValueError):
+    found = latest(results_dir)
+    if found is None:
         return f'<section class="card empty"><p>{EMPTY}</p></section>'
+    path, rows = found
     return f'<div class="charts">{charts(metrics(rows))}</div>{facts(rows, path)}'
 
 
