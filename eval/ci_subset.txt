@@ -1,0 +1,15 @@
+samsung-galaxy-s25-1
+samsung-galaxy-s25-4
+thinkpad-p1-gen7-2
+thinkpad-p1-gen7-3
+philips-tv-8501-1
+philips-tv-8501-5
+philips-soundbar-tab5201-3
+philips-soundbar-tab5201-5
+bose-soundlink-micro-2
+bose-soundlink-micro-5
+bose-qc-ultra-headphones-4
+bose-qc-ultra-headphones-5
+epson-ecotank-et-2830-1
+epson-ecotank-et-2830-3
+epson-ecotank-et-2830-4
