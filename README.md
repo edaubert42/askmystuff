@@ -78,7 +78,7 @@ The stages of `src/askmystuff/`. A stage with more than one file is a folder; ne
 ```text
 src/askmystuff/
 ├── fetch.py     downloads the manuals listed in data/manuals.yaml, with their checksums
-├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices
+├── db/          Postgres connection, migrations, the devices, documents, chunks schema, the list of devices; every SQL statement of the API (the demo's list of devices, whether a device exists, the health check)
 ├── llm/         llm.complete() and embeddings: Claude CLI and Gemini backends, prices
 ├── tracing.py   one Langfuse trace per question, one span per stage; off without its keys
 ├── ingest/      PDF pages to chunks and embeddings in the database: French pages, one chunk each
@@ -86,8 +86,8 @@ src/askmystuff/
 ├── ask/         the rag and full modes, the prompt, the answer with citations, the device of a question (found when none is given, or the devices to choose from), the command line
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
-├── api/         FastAPI: /devices, POST /ask with a rate limit, /health; static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
-└── eval/        the judge of correctness and faithfulness, the check of the reference questions, the agent's trajectory; planned: the metrics
+├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, routes only (no SQL: a test fails on `.execute(`); static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
+└── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the agent's trajectory; planned: the other metrics
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -100,7 +100,7 @@ db | llm | fetch
 tracing
 ```
 
-CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
+CI enforces it: `lint-imports` checks these layers and that no package has an import cycle (`pyproject.toml`), ruff forbids imports inside functions, and `tools/structure.py` caps a Python file at 300 lines, a test file at 600 lines (a file already over would be frozen at its size in `FROZEN_TESTS`; none is), a folder at 10 modules, and fails when a stage is missing from the tree above. A change to the layout updates this section in the same pull request.
 
 ## Status
 
@@ -116,6 +116,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] A question with no device chosen: the page's "Auto" finds the device, says which, and asks which one when the question fits several manuals
 - [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
 - [x] 35 reference questions in `eval/questions.jsonl` (5 per device; the car's 5 wait for a manual a runner can download) and the 15 of CI in `eval/ci_subset.txt`; `uv run python -m askmystuff.eval.check_questions` checks each quote on its page
+- [x] `uv run python -m askmystuff.eval.retrieval [--subset ci]`: recall@5 overall and per question type, for the hybrid, vector-only and full-text-only searches, written to `eval/results/<date>-retrieval.json` and `.md` (needs ingested manuals)
 - [ ] The reference run of both modes
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
@@ -138,6 +139,8 @@ uv run pytest
 ```
 
 Tests marked `live` call the real model and are skipped unless `ASKMYSTUFF_LIVE=1`: `ASKMYSTUFF_LIVE=1 uv run pytest -m live` runs the prompt-injection cases with the backend of `ASKMYSTUFF_LLM`.
+
+On Gemini's free tier, `ingest` waits out the embedding quota per minute (100 texts); the quota per day (1,000 texts, seen on 2026-12-17) is under the 8 manuals' 1,050 or so pages, so the last manual waits for the next day.
 
 `fetch` skips a manual whose file still matches its checksum, and one failing download does not stop the others. `ingest [slug ...]` replaces the chunks of the manuals it is given (all by default), each in one transaction. `migrate` applies the SQL files of `src/askmystuff/db/migrations/` not yet applied. The database tests need `DATABASE_URL`: each creates and drops its own database on that server. `cp .env.example .env` lists the settings: `ASKMYSTUFF_LLM` (`claude_cli` or `gemini`), `GOOGLE_API_KEY`, `DATABASE_URL`, and the optional `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`.
 
@@ -182,7 +185,7 @@ Coding agents build askmystuff from GitHub issues, in GitHub Actions (`.github/w
 
 Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
 
-An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (about 400 lines and 150 words at most).
+An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
 
 Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
 

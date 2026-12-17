@@ -18,6 +18,8 @@ EMBEDDING_BATCH = 100  # the API's limit per batchEmbedContents call
 TASK_TYPES = {"document": "RETRIEVAL_DOCUMENT", "query": "RETRIEVAL_QUERY"}
 TIMEOUT_S = 300
 RETRY_DELAY_S = 2.0
+# The free tier embeds 100 texts a minute: ingestion waits the minute out, a question does not.
+DOCUMENT_DELAYS_S = (RETRY_DELAY_S, 65.0, 65.0)
 
 
 class HttpError(Exception):
@@ -46,18 +48,20 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, 
         raise LLMError(f"Gemini API unreachable: {error}") from error
 
 
-def _call(path: str, body: dict[str, Any]) -> dict[str, Any]:
-    """POST to the API, with one retry on HTTP 429 and 5xx."""
+def _call(
+    path: str, body: dict[str, Any], delays: tuple[float, ...] = (RETRY_DELAY_S,)
+) -> dict[str, Any]:
+    """POST to the API, with one retry per delay on HTTP 429 and 5xx."""
     key = os.environ.get("GOOGLE_API_KEY")
     if not key:
         raise LLMError("GOOGLE_API_KEY is not set")
-    for attempt in (1, 2):
+    for delay in (*delays, None):
         try:
             return _post(f"{API}/{path}", {"x-goog-api-key": key}, body)
         except HttpError as error:
             retryable = error.status == 429 or error.status >= 500
-            if retryable and attempt == 1:
-                _sleep(RETRY_DELAY_S)
+            if retryable and delay is not None:
+                _sleep(delay)
                 continue
             raise LLMError(f"Gemini API failed with {error}") from error
     raise AssertionError("unreachable")  # pragma: no cover
@@ -73,12 +77,24 @@ def complete(
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
     }
     if max_output_tokens is not None:
-        body["generationConfig"] = {"maxOutputTokens": max_output_tokens}
+        # Gemini counts thinking tokens inside maxOutputTokens: a capped call does not think, so
+        # the cap bounds the answer alone.
+        # shortcut: thinkingBudget 0 is measured on gemini-3.8-flash, not documented for it (its
+        # documented levels are low, medium, high); if the API rejects it, use thinkingLevel
+        # "low" and add room for thinking to the cap.
+        body["generationConfig"] = {
+            "maxOutputTokens": max_output_tokens,
+            "thinkingConfig": {"thinkingBudget": 0},
+        }
     start = time.perf_counter()
     reply = _call(f"models/{model}:generateContent", body)
     latency_s = time.perf_counter() - start
     try:
-        parts: list[dict[str, Any]] = reply["candidates"][0]["content"]["parts"]
+        candidate: dict[str, Any] = reply["candidates"][0]
+        if candidate.get("finishReason") == "MAX_TOKENS":
+            # A cut answer breaks its last citation: an error, never a complete-looking answer.
+            raise LLMError(f"Gemini answer cut by MAX_TOKENS (cap: {max_output_tokens})")
+        parts: list[dict[str, Any]] = candidate["content"]["parts"]
         text = "".join(part.get("text", "") for part in parts)
         usage: dict[str, int] = reply["usageMetadata"]
         input_tokens = usage["promptTokenCount"]
@@ -113,7 +129,8 @@ def embed(texts: list[str], task: str) -> list[list[float]]:
                 for text in batch
             ]
         }
-        reply = _call(f"models/{EMBEDDING_MODEL}:batchEmbedContents", body)
+        delays = DOCUMENT_DELAYS_S if task == "document" else (RETRY_DELAY_S,)
+        reply = _call(f"models/{EMBEDDING_MODEL}:batchEmbedContents", body, delays)
         try:
             got = [[float(x) for x in e["values"]] for e in reply["embeddings"]]
         except (KeyError, TypeError) as error:

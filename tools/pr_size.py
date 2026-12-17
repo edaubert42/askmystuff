@@ -1,6 +1,9 @@
-"""Fail when a PR changes far more than the 400 lines CLAUDE.md allows.
+"""Fail when a PR is bigger than CLAUDE.md allows, or adds a new `# fmt: skip`.
 
-Counts added plus deleted lines between BASE and HEAD; lock files are generated and not counted.
+Counts added plus deleted lines between BASE and HEAD: the lines under `tests/` apart from all
+the others, each against its own limit. Lock files are generated and not counted.
+A diff that adds more lines ending in `# fmt: skip` than it removes fails too: the marker hides
+a line from the formatter, and a PR must not use it to get around the style.
 The owner's `big-ok` label skips the check (see the `size` job in ci.yml).
 
 Usage: python tools/pr_size.py [BASE]   (default origin/main)
@@ -8,30 +11,70 @@ Usage: python tools/pr_size.py [BASE]   (default origin/main)
 
 import subprocess
 import sys
+from collections import Counter
 
-LIMIT = 500  # About 400 plus a margin.
-IGNORED = {"uv.lock", "frontend/package-lock.json"}
+CODE_LIMIT = 200
+TEST_LIMIT = 400
+IGNORED = {"uv.lock"}
+FORMAT_OFF = "# fmt: skip"
 
 
-def changed_lines(base: str) -> int:
-    numstat = subprocess.run(
-        ["git", "diff", "--numstat", f"{base}...HEAD"], check=True, capture_output=True, text=True
+def _git_diff(base: str, *options: str) -> str:
+    return subprocess.run(
+        ["git", "diff", *options, f"{base}...HEAD"], check=True, capture_output=True, text=True
     ).stdout
-    total = 0
-    for line in numstat.splitlines():
+
+
+def changed_lines(base: str) -> tuple[int, int]:
+    """The changed lines of code and the changed lines of tests."""
+    code = tests = 0
+    for line in _git_diff(base, "--numstat").splitlines():
         added, deleted, path = line.split("\t", 2)
-        if path not in IGNORED and added != "-":  # "-" marks a binary file.
-            total += int(added) + int(deleted)
-    return total
+        if path in IGNORED or added == "-":  # "-" marks a binary file.
+            continue
+        if path.startswith("tests/"):
+            tests += int(added) + int(deleted)
+        else:
+            code += int(added) + int(deleted)
+    return code, tests
+
+
+def new_format_off(base: str) -> dict[str, int]:
+    """The files that gain `# fmt: skip` lines, with the net count, when the PR gains some."""
+    net: Counter[str] = Counter()
+    path, in_hunk = "", False
+    for line in _git_diff(base, "--unified=0").splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("+++ "):
+            if not in_hunk:
+                path = line[len("+++ ") :].removeprefix("b/")
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line[:1] in "+-" and line[1:].rstrip().endswith(FORMAT_OFF):
+            net[path] += 1 if line[0] == "+" else -1
+    if sum(net.values()) <= 0:
+        return {}
+    return {path: count for path, count in net.items() if count > 0}
 
 
 def main(argv: list[str]) -> int:
-    lines = changed_lines(argv[0] if argv else "origin/main")
-    if lines > LIMIT:
-        print(f"PR size: {lines} changed lines, limit {LIMIT} (lock files not counted).")
+    base = argv[0] if argv else "origin/main"
+    code, tests = changed_lines(base)
+    status = 0
+    if code > CODE_LIMIT or tests > TEST_LIMIT:
+        print(
+            f"PR size: {code} lines of code (limit {CODE_LIMIT}), "
+            f"{tests} lines of tests (limit {TEST_LIMIT}); lock files not counted."
+        )
         print("Split the work into smaller issues, or the owner labels the PR `big-ok`.")
-        return 1
-    return 0
+        status = 1
+    skipped = new_format_off(base)
+    if skipped:
+        print(f"PR adds `{FORMAT_OFF}` lines, in: {', '.join(sorted(skipped))}.")
+        print("Let the formatter format them, or move the line instead of adding one.")
+        status = 1
+    return status
 
 
 if __name__ == "__main__":
