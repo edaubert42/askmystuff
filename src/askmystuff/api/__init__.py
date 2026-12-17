@@ -13,7 +13,6 @@ fixed text; the provider's message goes to the log (`askmystuff.api`, `ERROR`), 
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -38,23 +37,6 @@ WINDOW_S = 3600.0
 MAX_OUTPUT_TOKENS = 1024
 MAX_QUESTION = 500
 STATIC = Path(__file__).with_name("static")
-
-DEVICES_SQL = """
-SELECT v.slug, v.label, v.brand, v.model,
-       COALESCE(SUM(d.pages), 0)::int, COALESCE(MIN(d.source_url), '')
-FROM devices v LEFT JOIN documents d ON d.device_id = v.id
-GROUP BY v.id ORDER BY v.id
-"""
-
-
-@dataclass(frozen=True)
-class Device:
-    slug: str
-    label: str
-    brand: str
-    model: str
-    pages: int
-    url: str  # the manual's PDF
 
 
 class Question(BaseModel):
@@ -125,11 +107,8 @@ def client_ip(request: Request) -> str:
 def answer_question(limiter: RateLimiter, body: Question, ip: str) -> AnswerOut | ChooseOut:
     if not limiter.allow(ip):
         raise HTTPException(429, f"{ASK_LIMIT} questions per hour: try again later")
-    if body.device is not None:
-        with db.connect() as conn:
-            known = conn.execute("SELECT 1 FROM devices WHERE slug = %s", (body.device,)).fetchone()
-        if known is None:
-            raise HTTPException(404, f"unknown device {body.device!r}")
+    if body.device is not None and not db.device_exists(body.device):
+        raise HTTPException(404, f"unknown device {body.device!r}")
     try:
         result = ask_auto(body.question, body.device, "rag", MAX_OUTPUT_TOKENS)
     except AskError as error:
@@ -157,14 +136,12 @@ def create_app(clock: Callable[[], float] = time.monotonic) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        with db.connect() as conn:
-            conn.execute("SELECT 1")
+        db.ping()
         return {"status": "ok"}
 
     @app.get("/devices")
-    def devices() -> list[Device]:
-        with db.connect() as conn:
-            return [Device(*row) for row in conn.execute(DEVICES_SQL)]
+    def devices() -> list[db.Listing]:
+        return db.listing()
 
     @app.post("/ask")
     def answer(body: Question, request: Request) -> AnswerOut | ChooseOut:
