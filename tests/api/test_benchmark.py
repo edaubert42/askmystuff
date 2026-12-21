@@ -75,6 +75,16 @@ def test_the_page_reads_the_latest_results_file(client: TestClient, write: Write
     assert "2026-12-10" in html and "2026-11-01" not in html
 
 
+def test_the_baseline_of_ci_never_hides_the_latest_run(client: TestClient, write: Write) -> None:
+    write("2026-12-10-gemini.jsonl")
+    write("baseline-ci.jsonl", [row("rag", "q1", "single", False, 20.0, 0.5, hit=False)])
+
+    html = client.get("/benchmark").text
+
+    assert texts(chart(html, "Justesse")) == ["rag", "60 %", "full", "40 %"]
+    assert "2026-12-10" in html
+
+
 def test_a_mode_missing_from_the_file_has_no_bar(client: TestClient, write: Write) -> None:
     write(rows=[r for r in RESULTS if r["mode"] == "rag"])
 
