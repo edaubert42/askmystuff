@@ -108,6 +108,22 @@ def test_the_answer_links_its_pages_to_the_manual_in_a_new_tab(page: Page) -> No
     expect(card.locator(".sources")).to_contain_text("Dans le manuel")
 
 
+def test_the_answer_shows_bold_italic_and_lists_not_their_marks_nor_any_html(
+    page: Page, model: FakeModel
+) -> None:
+    lines = ["* le **niveau** d'encre, 2 * 3", "- la touche *Muet* <b>x</b>"]
+    model.reply = "\n".join([f"Vérifiez [{PRINTER} p.1] - puis :", *lines])
+
+    submit(page)
+
+    answer = page.locator("#answer .card > p")
+    expect(answer).to_have_text(
+        "Vérifiez p. 1 - puis :\n• le niveau d'encre, 2 * 3\n• la touche Muet <b>x</b>"
+    )
+    expect(answer.locator("strong")).to_have_text("niveau")
+    expect(answer.locator("em")).to_have_text("Muet")
+
+
 def test_the_trace_shows_each_stage_as_its_share_of_the_total_then_the_cost(page: Page) -> None:
     page.locator("#devices .chip").nth(1).click()  # a device picked: no detection stage
     with page.expect_response("**/ask") as reply:
