@@ -141,9 +141,10 @@ def test_every_reference_question_has_the_shape_of_its_type() -> None:
     }
 
 
-def test_the_ci_subset_has_15_known_ids_every_device_and_every_type() -> None:
+def test_the_ci_subset_has_15_known_ids_every_type_and_every_device_but_the_car() -> None:
+    # With the car's 396 chunks, CI's ingestion would exceed the free tier's 1,000 texts a day.
     by_id = {q.id: q for q in QUESTIONS}
     assert len(set(SUBSET)) == len(SUBSET) == 15
     assert set(SUBSET) <= set(by_id)
-    assert {by_id[i].device for i in SUBSET} == DEVICES
+    assert {by_id[i].device for i in SUBSET} == DEVICES - {"dacia-duster"}
     assert {by_id[i].type for i in SUBSET} == {"single", "two_page", "no_answer", "trap"}

@@ -58,12 +58,13 @@ jobs:
       # The backend that answers in CI, at an exact version.
       - run: npm install --global @anthropic-ai/claude-code@2.1.354 # zizmor: ignore[adhoc-packages]
 
-      # The ingested manuals, embedded again only when a manual or the way it is ingested changes.
+      # The manuals the subset asks about, embedded again only when one or its ingestion changes.
+      # All 8 are 1,054 texts, over the free tier's 1,000 a day: the subset leaves the car out.
       - id: ingested
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ingested.dump
-          key: ingested-${{ hashFiles('data/manuals.yaml', 'src/askmystuff/ingest/**', 'src/askmystuff/db/migrations/**', 'src/askmystuff/llm/gemini.py') }}
+          key: ingested-${{ hashFiles('data/manuals.yaml', 'eval/ci_subset.txt', 'src/askmystuff/ingest/**', 'src/askmystuff/db/migrations/**', 'src/askmystuff/llm/gemini.py') }}
       - name: Fetch and ingest the manuals
         if: steps.ingested.outputs.cache-hit != 'true'
         env:
@@ -72,7 +73,8 @@ jobs:
         run: |
           uv run python -m askmystuff.fetch
           uv run python -m askmystuff.db migrate
-          uv run python -m askmystuff.ingest
+          mapfile -t slugs < <(sed 's/-[0-9]*$//' eval/ci_subset.txt | sort -u)
+          uv run python -m askmystuff.ingest "${slugs[@]}"
           docker exec "$DB" pg_dump -U askmystuff -Fc askmystuff > ingested.dump
       - name: Restore the ingested manuals
         if: steps.ingested.outputs.cache-hit == 'true'

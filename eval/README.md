@@ -1,6 +1,6 @@
 # eval
 
-- `questions.jsonl`: the reference questions; `ci_subset.txt`: the 15 of them CI asks.
+- `questions.jsonl`: the reference questions; `ci_subset.txt`: the 15 of them CI asks, none about the car (its manual would take the ingestion over the free tier's 1,000 texts a day).
 - `JUDGE_CHECK.md`: how the judge's verdicts are checked by hand.
 - `results/`: what `askmystuff.eval.run` and `askmystuff.eval.retrieval` write, and `baseline-ci.jsonl`.
 
