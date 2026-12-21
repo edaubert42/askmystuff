@@ -45,12 +45,12 @@ An issue is `hard` when any of these holds; otherwise it is normal:
 
 | Agent | Normal | `hard` |
 |---|---|---|
-| Coder | Sonnet 5.5, effort high | Opus 5.5, effort high |
-| Answerer (coder's questions) | Sonnet 5.5, effort high | Opus 5.5, effort high |
-| Reviewer | Sonnet 5.5, effort medium | Opus 5.5, effort high |
-| Fixer (`@claude`) | Sonnet 5.5, effort high | Opus 5.5, effort high |
-| Fixer (red CI) | Sonnet 5.5, effort high | Sonnet 5.5, effort high |
-| Fixer (review) | 1st failed review: Sonnet 5.5, high | 2nd: Opus 5.5, high, and the PR becomes `hard` |
-| Learner (each merged PR) | Sonnet 5.5, effort high | Sonnet 5.5, effort high |
+| Coder | Sonnet 5.6, effort high | Opus 5.6, effort high |
+| Answerer (coder's questions) | Sonnet 5.6, effort high | Opus 5.6, effort high |
+| Reviewer | Sonnet 5.6, effort medium | Opus 5.6, effort high |
+| Fixer (`@claude`) | Sonnet 5.6, effort high | Opus 5.6, effort high |
+| Fixer (red CI) | Sonnet 5.6, effort high | Sonnet 5.6, effort high |
+| Fixer (review) | 1st failed review: Sonnet 5.6, high | 2nd: Opus 5.6, high, and the PR becomes `hard` |
+| Learner (each merged PR) | Sonnet 5.6, effort high | Sonnet 5.6, effort high |
 
 `gh pr edit` may fail on this repository; edit a PR's title or description with `python3 tools/edit_pr.py <n> --title <title> --body-file <file>`. Agents (models) never close or merge a PR themselves: say what blocks you in a PR comment instead.
