@@ -196,12 +196,12 @@ def test_gemini_posts_system_and_prompt_with_the_key_and_default_model(
     monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
     completion = llm.complete("Answer from the manual only.", "How do I pair it?")
     [(url, headers, body)] = http.calls
-    assert url.endswith("/models/gemini-3.8-flash:generateContent")
+    assert url.endswith("/models/gemini-3.5-flash-lite:generateContent")
     assert headers["x-goog-api-key"] == "test-key-not-real"
     assert body["systemInstruction"] == {"parts": [{"text": "Answer from the manual only."}]}
     assert body["contents"] == [{"role": "user", "parts": [{"text": "How do I pair it?"}]}]
     assert completion.text == "Hold the button 3 seconds."
-    assert completion.model == "gemini-3.8-flash"
+    assert completion.model == "gemini-3.5-flash-lite"
     assert completion.input_tokens == 100
     assert completion.output_tokens == 20
     assert completion.latency_s >= 0
@@ -212,8 +212,8 @@ def test_gemini_cost_uses_the_standard_prices_per_million_tokens(
 ):
     monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
     http.replies = [gemini_reply(prompt=2_000_000, out=1_000_000)]
-    # $1.50 per 1M input + $7.50 per 1M output: not the introductory rate, which ends 2026-12-31.
-    assert llm.complete("s", "p").cost_usd == pytest.approx(2 * 1.50 + 7.50)
+    # $0.30 per 1M input + $2.50 per 1M output.
+    assert llm.complete("s", "p").cost_usd == pytest.approx(2 * 0.30 + 2.50)
 
 
 def test_gemini_thinking_tokens_are_billed_as_output(
@@ -223,7 +223,7 @@ def test_gemini_thinking_tokens_are_billed_as_output(
     http.replies = [gemini_reply(prompt=0, out=400_000, thoughts=600_000)]
     completion = llm.complete("s", "p")
     assert completion.output_tokens == 1_000_000
-    assert completion.cost_usd == pytest.approx(7.50)
+    assert completion.cost_usd == pytest.approx(2.50)
 
 
 def test_gemini_unknown_model_has_no_price_and_raises(
@@ -417,7 +417,7 @@ def test_embed_checks_the_number_of_vectors_returned(http: FakeHttp):
 # --- max_output_tokens: the cap on one answer --------------------------------------------------
 
 
-def test_gemini_capped_answer_does_not_think_so_the_cap_bounds_the_answer_alone(
+def test_gemini_capped_answer_thinks_the_least_so_the_cap_bounds_the_answer(
     http: FakeHttp, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("ASKMYSTUFF_LLM", "gemini")
@@ -429,7 +429,7 @@ def test_gemini_capped_answer_does_not_think_so_the_cap_bounds_the_answer_alone(
     # Gemini counts thinking tokens inside maxOutputTokens: thinking would eat the answer's cap.
     assert capped["generationConfig"] == {
         "maxOutputTokens": 300,
-        "thinkingConfig": {"thinkingBudget": 0},
+        "thinkingConfig": {"thinkingLevel": "minimal"},
     }
     assert "generationConfig" not in uncapped
 

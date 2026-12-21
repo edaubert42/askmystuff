@@ -11,7 +11,7 @@ from askmystuff.llm.completion import Completion, LLMError, failure
 from askmystuff.llm.prices import cost_usd, price_of
 
 API = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"  # free tier: 500 answers a day, the larger Flash 20
 EMBEDDING_MODEL = "gemini-embedding-2"
 EMBEDDING_DIMENSIONS = 768
 EMBEDDING_BATCH = 100  # the API's limit per batchEmbedContents call
@@ -77,14 +77,11 @@ def complete(
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
     }
     if max_output_tokens is not None:
-        # Gemini counts thinking tokens inside maxOutputTokens: a capped call does not think, so
-        # the cap bounds the answer alone.
-        # shortcut: thinkingBudget 0 is measured on gemini-3.8-flash, not documented for it (its
-        # documented levels are low, medium, high); if the API rejects it, use thinkingLevel
-        # "low" and add room for thinking to the cap.
+        # Gemini counts thinking tokens inside maxOutputTokens: a capped call thinks the least the
+        # model allows, so the cap bounds the answer.
         body["generationConfig"] = {
             "maxOutputTokens": max_output_tokens,
-            "thinkingConfig": {"thinkingBudget": 0},
+            "thinkingConfig": {"thinkingLevel": "minimal"},
         }
     start = time.perf_counter()
     reply = _call(f"models/{model}:generateContent", body)
