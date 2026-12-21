@@ -1,12 +1,14 @@
 # askmystuff
 
-Ask a question about one of your devices, get an answer that cites the manual and the page.
+Ask a question about one of your devices, get an answer that cites the manual and the page. **[Try it](https://askmystuff-production.up.railway.app)** (in French, like the manuals).
+
+![A question about hot tyres, answered from page 323 of the car's manual](docs/demo/demo.gif)
 
 askmystuff also measures one question: **does a device manual still need RAG when the whole manual fits in the prompt?**
 
-Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
+**On these 8 manuals, not for correctness: for cost.** Both modes answer about as well, and RAG costs 18 times less. See [Results](#results).
 
-**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run it locally](#run-it-locally) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [Results](#results) · [The devices](#the-devices) · [How it is measured](#how-it-is-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run it locally](#run-it-locally) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
 
 ## Why
 
@@ -21,6 +23,28 @@ Context windows now hold a whole user manual. For a question about one device, r
 
 Both modes must answer only from the manual, cite `[manual, page]`, and say "not found in the manual" otherwise.
 
+## Results
+
+40 questions, each asked in both modes to `gemini-3.5-flash-lite` on 2026-12-21, judged by Claude Sonnet 5.6. Every answer and verdict is in [`eval/results/`](eval/results/).
+
+| | `rag` | `full` |
+|---|---|---|
+| Correct answers | 38 of 40 | 40 of 40 |
+| Faithful to the pages read (`rag`) or cited (`full`) | 100% | 97% (one true fact, cited to the wrong pages) |
+| Correct refusals | 100% | 100% |
+| Expected page retrieved (recall@5) | 96% | - |
+| Median latency | 1.7 s | 2.8 s |
+| Median cost per answer | $0.0010 | $0.0185 |
+
+- **Correctness: no difference shown.** Two questions apart out of 40 is within the noise. Both misses of `rag` are on the printer: once the right page was not retrieved, once the answer left out a 12-hour wait.
+- **Cost: a clear difference, and it grows with the manual.** `full` goes from $0.004 for the soundbar to $0.052 for the car; `rag` stays near $0.001.
+- **Latency: `rag` is faster**, on one run over the API's free tier.
+- **No manual overflowed the context window**, not even the car's 400 pages.
+
+The judge's verdicts are not yet checked by hand ([how](eval/JUDGE_CHECK.md)). After a first pass, 13 expected answers were cut to what their question asks, because the judge hesitated on the extra details; the same answers were then judged again.
+
+![The benchmark page of the demo](docs/demo/benchmark.png)
+
 ## The devices
 
 Eight real devices, each with the French PDF manual of its manufacturer. The repository holds the links (`data/manuals.yaml`) and a download script, never the PDFs.
@@ -34,22 +58,20 @@ Eight real devices, each with the French PDF manual of its manufacturer. The rep
 | Bluetooth speaker | Bose SoundLink Micro | close pair with the headphones: same brand, same app |
 | Bluetooth headphones | Bose QuietComfort Ultra | |
 | Printer | Epson EcoTank ET-2830 | |
-| Car | Dacia Duster 2024 | over 300 pages: where `full` gets expensive or overflows |
+| Car | Dacia Duster 2024 | 400 pages: where `full` gets expensive |
 
 The two close pairs test that retrieval stays within the selected device.
 
-## How it will be measured
+## How it is measured
 
 - **40 reference questions**, 5 per device: an answer on one page, an answer across two pages, no answer in the manual (the model must refuse), and cross-device traps. Each question comes with an exact quote from the expected page, and a script rejects it when the quote is not on that page. A human checks a random sample of 10.
 - **Metrics**: recall@5 (the expected page is among the retrieved chunks), correctness and faithfulness of the answer, correct refusals, median latency and median cost per answer.
 - **The judge** of correctness and faithfulness is a model from another family than the one that answers, and 10 of its verdicts are checked by hand.
-- **In CI**: a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
-- **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and here.
-- With 40 questions, a difference of 1 or 2 points is noise, and the results will say so.
+- **In CI** (next step, not merged yet): a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
+- **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and [above](#results).
+- With 40 questions, one question is 2.5 points: a gap of one or two questions is noise.
 
 ## Architecture
-
-This is the design. [Status](#status) says which parts exist.
 
 ```mermaid
 flowchart LR
@@ -87,7 +109,7 @@ src/askmystuff/
 ├── agent/       the tool loop over list_devices and search_manual, its prompt, the command line
 ├── mcp_server.py the MCP server exposing list_devices and search_manual over stdio
 ├── api/         FastAPI: /devices, POST /ask with a rate limit, /health, routes only (no SQL: a test fails on `.execute(`); /benchmark draws the latest `eval/results/*.jsonl` as SVG bars (benchmark.py, the one reader of the results); the home page's strip of the whole manual against rag comes from the same file (race.py); static/ holds the page (HTML, CSS, JS), nothing loaded from outside, except Spotify's preview embed after a click on the ragga button
-└── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the benchmark of rag against full and its table, the agent's trajectory; planned: the other metrics
+└── eval/        the judge of correctness and faithfulness, the check of the reference questions, recall@5 of the retrieval, the benchmark of rag against full and its table, the agent's trajectory
 ```
 
 A stage imports only the lines below its own; stages on one line do not import each other:
@@ -119,7 +141,8 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] `uv run python -m askmystuff.eval.retrieval [--subset ci]`: recall@5 overall and per question type, for the hybrid, vector-only and full-text-only searches, written to `eval/results/<date>-retrieval.json` and `.md` (needs ingested manuals)
 - [x] `uv run python -m askmystuff.eval.run --mode rag --mode full [--subset ci] [--resume EARLIER.jsonl] [--compare EARLIER.jsonl]`: asks every question, judges it, writes `eval/results/<date>-<backend>.jsonl` and the table next to it (correctness, faithfulness, correct refusals, recall@5, latency, cost; a manual too long for `full` is `context_overflow`); `--resume` completes an interrupted run, asking only what it lacks or what failed; `--compare` prints the differences and exits 1 when recall@5 or correct refusals dropped, `--comment comment.md` writes the pull request's comment; the CI baseline and when to refresh it: [eval/README.md](eval/README.md) (needs ingested manuals)
 - [x] `GET /benchmark`: bar charts of `rag` against `full` (correctness, correct refusals, median latency and cost, recall@5) from the latest `eval/results/*.jsonl`, linked from the home page
-- [ ] The reference run of both modes
+- [x] The reference run of both modes ([Results](#results))
+- [ ] The evaluation on pull requests: 15 questions, compared with `main`
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
 - [x] The agent's memory: with `--user ID`, `remember_device` and `my_devices` keep the devices the user owns in `user_devices`, and each run starts knowing them
@@ -184,7 +207,7 @@ flowchart LR
     C --> PR["Pull request"]
     PR --> CI["CI<br/>tests, types, layout, secrets"]
     PR --> R["Reviewer"]
-    PR -- "ingestion, retrieval or prompts" --> E["Evaluation<br/>15 questions against main"]
+    PR -- "ingestion, retrieval or prompts" --> E["Evaluation (next step)<br/>15 questions against main"]
     CI -- red --> F["Fixer"]
     R -- "changes needed" --> F
     F --> PR
