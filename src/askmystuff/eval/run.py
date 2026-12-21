@@ -1,16 +1,20 @@
 """The benchmark: `rag` against `full` on the reference questions.
 
 Usage: uv run python -m askmystuff.eval.run [--mode rag] [--mode full] [--subset ci]
-           [--compare EARLIER.jsonl] [--comment F.md] [--questions F] [--subset-file F] [--out DIR]
+           [--resume EARLIER.jsonl] [--compare EARLIER.jsonl] [--comment F.md]
+           [--questions F] [--subset-file F] [--out DIR]
 
 Each question is asked in each mode (both by default), then judged: against the 5 chunks `rag`
 retrieved, and in `full` against the pages the answer cites. Writes `DIR/<date>-<backend>.jsonl`,
 a row per question and mode, and the table of `eval.report` next to it (`.md`), and prints it.
 A manual too long for the model is a `context_overflow` row, any other failed model call an
-`error` row; the run goes on. `--compare` prints each metric's difference with an earlier `.jsonl`
-and exits 1 when recall@5 or correct refusals dropped; `--comment` writes the comment CI posts on a
-pull request (`eval.report.comment`). The CI baseline: `eval/README.md`. Needs the ingested
-database and the keys of both backends of `llm.complete()`, one answers and the other judges.
+`error` row; the run goes on. The `.jsonl` grows a row at a time: `--resume` keeps the rows of an
+interrupted run, except its `error` ones, and asks only the rest (it does not check that the
+questions, the manuals and the backend are the same). `--compare` prints each metric's difference
+with an earlier `.jsonl` and exits 1 when recall@5 or correct refusals dropped; `--comment` writes
+the comment CI posts on a pull request (`eval.report.comment`). The CI baseline: `eval/README.md`.
+Needs the ingested database and the keys of both backends of `llm.complete()`, one answers and the
+other judges.
 """
 
 import argparse
@@ -101,10 +105,32 @@ def load_results(path: Path) -> list[Row]:
     return cast(list[Row], rows)
 
 
+def ask_all(questions: list[Question], modes: list[Mode], kept: list[Row], path: Path) -> list[Row]:
+    """The rows of `kept` this run asks for, then one per question left, written as they come."""
+    wanted = {(q.id, mode) for mode in modes for q in questions}
+    rows = [r for r in kept if r["status"] != "error" and (r["id"], r["mode"]) in wanted]
+    done = {(r["id"], r["mode"]) for r in rows}
+    path.write_text("".join(map(_line, rows)), encoding="utf-8")
+    for mode in modes:
+        for question in questions:
+            if (question.id, mode) in done:
+                continue
+            rows.append(evaluate(question, mode))
+            with path.open("a", encoding="utf-8") as file:
+                file.write(_line(rows[-1]))
+            print(f"{mode} {question.id}: {rows[-1]['status']}", file=sys.stderr)
+    return rows
+
+
+def _line(row: Row) -> str:
+    return json.dumps(row, ensure_ascii=False) + "\n"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="rag against full on the reference questions.")
     parser.add_argument("--mode", action="append", choices=MODES, help="rag and full by default")
     parser.add_argument("--subset", choices=["ci"], help="only the questions of the CI subset")
+    parser.add_argument("--resume", type=Path, help="an interrupted run's .jsonl to complete")
     parser.add_argument("--compare", type=Path, help="an earlier results .jsonl to compare with")
     parser.add_argument("--comment", type=Path, help="where to write a pull request's comment")
     parser.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
@@ -116,24 +142,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.subset:
             questions = select(questions, args.subset_file)
         earlier = load_results(args.compare) if args.compare else None
+        kept = load_results(args.resume) if args.resume else []
         backend = llm.configured_backend()
     except (OSError, ValueError, llm.LLMError) as error:
         print(error, file=sys.stderr)
         return 2
 
-    rows: list[Row] = []
-    for mode in dict.fromkeys(args.mode or MODES):
-        for question in questions:
-            rows.append(evaluate(question, mode))
-            print(f"{mode} {question.id}: {rows[-1]['status']}", file=sys.stderr)
+    stem = args.out / f"{date.today().isoformat()}-{backend}"
+    args.out.mkdir(parents=True, exist_ok=True)
+    modes = list(dict.fromkeys(args.mode or MODES))
+    rows = ask_all(questions, modes, kept, stem.with_suffix(".jsonl"))
 
     summary = report.summarize(rows)
     markdown = report.table(summary) + "\n" + report.NOISE + "\n"
-    stem = args.out / f"{date.today().isoformat()}-{backend}"
-    args.out.mkdir(parents=True, exist_ok=True)
-    stem.with_suffix(".jsonl").write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
-    )
     stem.with_suffix(".md").write_text(markdown, encoding="utf-8")
     print(markdown, end="")
     before = report.summarize(earlier) if earlier is not None else None

@@ -281,6 +281,44 @@ def test_another_failed_model_call_is_an_error_row_and_the_run_goes_on(
     assert "HTTP 503" in got[1]["error"]
 
 
+# --- issue #111: --resume -------------------------------------------------------------------------
+
+
+def test_resume_asks_again_only_the_failed_questions_and_writes_a_whole_run(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path], tmp_path: Path
+) -> None:
+    model.replies["rag"][1] = llm.LLMError("Gemini API failed with HTTP 429")
+    assert run(files) == 0
+    first = rows(files)
+    judge.calls.clear()
+    model.replies = {"rag": [REPLIES["rag"][1]], "full": []}  # another call would fail the test
+
+    second = {**files, "out": tmp_path / "second"}
+    assert run(second, "--resume", str(written(files))) == 0
+
+    got = {(r["id"], r["mode"]): r for r in rows(second)}
+    assert [answer for answer, _ in judge.calls] == ["Page un [phone p.1]"]
+    assert got[("phone-2", "rag")]["status"] == "ok"
+    assert got[("phone-2", "full")]["status"] == "context_overflow"  # an outcome, not a failure
+    assert len(rows(second)) == len(got) == len(first) == 8
+    assert cells(written(second, "md").read_text())["answered"] == ["4", "3"]
+
+
+def test_an_interrupted_run_keeps_what_it_measured(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    def interrupted(*args: Any, **kwargs: Any) -> Completion:
+        if len(judge.calls) == 2:
+            raise KeyboardInterrupt
+        return model(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(llm, "complete", interrupted)
+        run(files)
+
+    assert [r["id"] for r in rows(files)] == ["phone-1", "phone-2"]
+
+
 # --- criterion 4: --compare ----------------------------------------------------------------------
 
 
