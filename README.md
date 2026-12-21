@@ -41,7 +41,7 @@ Both modes must answer only from the manual, cite `[manual, page]`, and say "not
 - **Latency: `rag` is faster**, on one run over the API's free tier.
 - **No manual overflowed the context window**, not even the car's 400 pages.
 
-The judge's verdicts are not yet checked by hand ([how](eval/JUDGE_CHECK.md)). After a first pass, 13 expected answers were cut to what their question asks, because the judge hesitated on the extra details; the same answers were then judged again.
+The judge's verdicts are not yet checked by hand. After a first pass, 13 expected answers were cut to what their question asks, because the judge hesitated on the extra details; the same answers were then judged again.
 
 ![The benchmark page of the demo](docs/demo/benchmark.png)
 
@@ -66,7 +66,7 @@ The two close pairs test that retrieval stays within the selected device.
 
 - **40 reference questions**, 5 per device: an answer on one page, an answer across two pages, no answer in the manual (the model must refuse), and cross-device traps. Each question comes with an exact quote from the expected page, and a script rejects it when the quote is not on that page. A human checks a random sample of 10.
 - **Metrics**: recall@5 (the expected page is among the retrieved chunks), correctness and faithfulness of the answer, correct refusals, median latency and median cost per answer.
-- **The judge** of correctness and faithfulness is a model from another family than the one that answers, and 10 of its verdicts are checked by hand.
+- **The judge** of correctness and faithfulness is a model from another family than the one that answers, and 10 of its verdicts are to be checked by hand ([how](eval/JUDGE_CHECK.md)).
 - **In CI** (next step, not merged yet): a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
 - **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and [above](#results).
 - With 40 questions, one question is 2.5 points: a gap of one or two questions is noise.
@@ -136,7 +136,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] One Langfuse trace per question (`embed`, `search`, `model` spans, tokens and cost), off without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
 - [x] `POST /ask` and the demo page: `uv run uvicorn askmystuff.api:app`, 10 questions per hour per client
 - [x] A question with no device chosen: the page's "Auto" finds the device, says which, and asks which one when the question fits several manuals
-- [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, checked by hand with `eval/JUDGE_CHECK.md`
+- [x] An LLM judge of each answer's correctness and faithfulness, from the other model family, and the steps to check it by hand (`eval/JUDGE_CHECK.md`)
 - [x] 40 reference questions in `eval/questions.jsonl` (5 per device) and the 15 of CI in `eval/ci_subset.txt`; `uv run python -m askmystuff.eval.check_questions` checks each quote on its page
 - [x] `uv run python -m askmystuff.eval.retrieval [--subset ci]`: recall@5 overall and per question type, for the hybrid, vector-only and full-text-only searches, written to `eval/results/<date>-retrieval.json` and `.md` (needs ingested manuals)
 - [x] `uv run python -m askmystuff.eval.run --mode rag --mode full [--subset ci] [--resume EARLIER.jsonl] [--compare EARLIER.jsonl]`: asks every question, judges it, writes `eval/results/<date>-<backend>.jsonl` and the table next to it (correctness, faithfulness, correct refusals, recall@5, latency, cost; a manual too long for `full` is `context_overflow`); `--resume` completes an interrupted run, asking only what it lacks or what failed; `--compare` prints the differences and exits 1 when recall@5 or correct refusals dropped, `--comment comment.md` writes the pull request's comment; the CI baseline and when to refresh it: [eval/README.md](eval/README.md) (needs ingested manuals)
