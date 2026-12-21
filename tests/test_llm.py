@@ -151,7 +151,7 @@ def test_claude_cli_runs_print_mode_json_with_system_prompt_and_no_tools(claude:
     assert "How do I reset it?" not in args
 
 
-def test_claude_cli_runs_without_the_developers_settings_mcp_servers_and_skills(
+def test_claude_cli_runs_without_the_developers_settings_memory_mcp_servers_and_skills(
     claude: FakeClaude,
 ):
     llm.complete("s", "p")
@@ -160,6 +160,8 @@ def test_claude_cli_runs_without_the_developers_settings_mcp_servers_and_skills(
     assert flag_value(args, "--setting-sources") == ""
     assert "--strict-mcp-config" in args
     assert "--disable-slash-commands" in args
+    # Claude Code's memory of the repository and CLAUDE.md, which --setting-sources lets through.
+    assert "--safe-mode" in args
 
 
 def test_claude_cli_default_model_is_sonnet_and_model_can_be_chosen(claude: FakeClaude):

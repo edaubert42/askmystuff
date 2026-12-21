@@ -62,7 +62,7 @@ def test_three_try_questions_fill_the_field_and_pick_their_device(page: Page) ->
     tries.nth(0).click()
 
     expect(page.locator("#question")).to_have_value(
-        f"Le voyant d{APOS}encre clignote en orange, que faire ?"
+        f"Comment remplir les réservoirs d{APOS}encre ?"
     )
     expect(page.locator("#devices .chip").nth(1)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#answer .card")).to_have_count(0)  # it fills the field, not asks
@@ -106,6 +106,22 @@ def test_the_answer_links_its_pages_to_the_manual_in_a_new_tab(page: Page) -> No
             expect(link.nth(i)).to_have_attribute("target", "_blank")
             expect(link.nth(i)).to_have_attribute("rel", re.compile("noopener"))
     expect(card.locator(".sources")).to_contain_text("Dans le manuel")
+
+
+def test_the_answer_shows_bold_italic_and_lists_not_their_marks_nor_any_html(
+    page: Page, model: FakeModel
+) -> None:
+    lines = ["* le **niveau** d'encre, 2 * 3", "- la touche *Muet* <b>x</b>"]
+    model.reply = "\n".join([f"Vérifiez [{PRINTER} p.1] - puis :", *lines])
+
+    submit(page)
+
+    answer = page.locator("#answer .card > p")
+    expect(answer).to_have_text(
+        "Vérifiez p. 1 - puis :\n• le niveau d'encre, 2 * 3\n• la touche Muet <b>x</b>"
+    )
+    expect(answer.locator("strong")).to_have_text("niveau")
+    expect(answer.locator("em")).to_have_text("Muet")
 
 
 def test_the_trace_shows_each_stage_as_its_share_of_the_total_then_the_cost(page: Page) -> None:
