@@ -1,0 +1,102 @@
+# Asks the 15 questions of CI on a pull request that touches what the evaluation measures, and
+# posts the difference with the baseline (eval/README.md). Run by hand on main, it leaves the
+# results file to commit as the new baseline in its artifact.
+name: Eval
+
+on:
+  pull_request:
+    paths:
+      - src/askmystuff/ask/**
+      - src/askmystuff/db/migrations/**
+      - src/askmystuff/eval/**
+      - src/askmystuff/ingest/**
+      - src/askmystuff/llm/**
+      - src/askmystuff/retrieval/**
+      - data/manuals.yaml
+      - eval/questions.jsonl
+      - eval/ci_subset.txt
+      - .github/workflows/eval.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    # A fork's pull request has no secrets: nothing could answer.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write # the comment
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: askmystuff
+          POSTGRES_PASSWORD: askmystuff
+          POSTGRES_DB: askmystuff
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U askmystuff" --health-interval 2s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://askmystuff:askmystuff@localhost:5432/askmystuff
+      ASKMYSTUFF_LLM: claude_cli
+      BASELINE: eval/results/baseline-ci.jsonl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      # The backend that answers in CI, at an exact version.
+      - run: npm install --global @anthropic-ai/claude-code@2.1.354 # zizmor: ignore[adhoc-packages]
+
+      # The ingested manuals, embedded again only when a manual or the way it is ingested changes.
+      - id: ingested
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ingested.dump
+          key: ingested-${{ hashFiles('data/manuals.yaml', 'src/askmystuff/ingest/**', 'src/askmystuff/db/migrations/**', 'src/askmystuff/llm/gemini.py') }}
+      - name: Fetch and ingest the manuals
+        if: steps.ingested.outputs.cache-hit != 'true'
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          DB: ${{ job.services.db.id }}
+        run: |
+          uv run python -m askmystuff.fetch
+          uv run python -m askmystuff.db migrate
+          uv run python -m askmystuff.ingest
+          docker exec "$DB" pg_dump -U askmystuff -Fc askmystuff > ingested.dump
+      - name: Restore the ingested manuals
+        if: steps.ingested.outputs.cache-hit == 'true'
+        env:
+          DB: ${{ job.services.db.id }}
+        run: docker exec -i "$DB" pg_restore -U askmystuff -d askmystuff --exit-on-error < ingested.dump
+
+      - name: Ask, judge, compare with the baseline
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          compare=()
+          if [ "$EVENT" = pull_request ] && [ -f "$BASELINE" ]; then compare=(--compare "$BASELINE"); fi
+          uv run python -m askmystuff.eval.run --subset ci --out out --comment comment.md "${compare[@]}"
+      - name: Comment on the pull request, a drop included
+        if: always() && github.event_name == 'pull_request' && hashFiles('comment.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && hashFiles('out/*.jsonl') != ''
+        with:
+          name: eval-results
+          path: out/

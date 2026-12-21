@@ -6,7 +6,7 @@
 
 ## The check of a pull request
 
-CI runs the CI subset in both modes, compares it with the baseline and posts `comment.md` on the pull request:
+`.github/workflows/eval.yml` runs the CI subset in both modes on a pull request that touches ingestion, retrieval, the prompts, the models or the questions, compares it with the baseline and posts `comment.md` on the pull request:
 
 ```bash
 uv run python -m askmystuff.eval.run --subset ci --compare eval/results/baseline-ci.jsonl --comment comment.md
@@ -18,11 +18,12 @@ On 15 questions one question is 7 points: a drop is a question lost, never round
 
 ## The baseline
 
-`results/baseline-ci.jsonl` is the same command without `--compare`, run on `main` with the backend of CI (`ASKMYSTUFF_LLM=claude_cli`) and the ingested manuals, its results file copied:
+`results/baseline-ci.jsonl` is the same command without `--compare`, run by the same workflow on `main`, so that the baseline and the pull requests are measured on the same machine; its results file is copied from the run's artifact:
 
 ```bash
-uv run python -m askmystuff.eval.run --subset ci --comment comment.md
-cp eval/results/<date>-claude_cli.jsonl eval/results/baseline-ci.jsonl
+gh workflow run eval.yml
+gh run download <run id> --name eval-results --dir out
+cp out/<date>-claude_cli.jsonl eval/results/baseline-ci.jsonl
 ```
 
 Refresh it, in a pull request of its own, after a merge that:
