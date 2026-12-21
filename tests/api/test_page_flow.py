@@ -62,7 +62,7 @@ def test_three_try_questions_fill_the_field_and_pick_their_device(page: Page) ->
     tries.nth(0).click()
 
     expect(page.locator("#question")).to_have_value(
-        f"Le voyant d{APOS}encre clignote en orange, que faire ?"
+        f"Comment remplir les réservoirs d{APOS}encre ?"
     )
     expect(page.locator("#devices .chip").nth(1)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#answer .card")).to_have_count(0)  # it fills the field, not asks
