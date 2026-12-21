@@ -130,7 +130,7 @@ def test_complete_returns_text_tokens_cost_latency_and_model(
         output_tokens=5,
         cost_usd=0.0123,
         latency_s=2.5,
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
     )
     assert len(claude.calls) == 1
 
@@ -164,10 +164,10 @@ def test_claude_cli_runs_without_the_developers_settings_mcp_servers_and_skills(
 
 def test_claude_cli_default_model_is_sonnet_and_model_can_be_chosen(claude: FakeClaude):
     llm.complete("s", "p")
-    assert flag_value(claude.calls[0][0], "--model") == "claude-sonnet-5-5"
-    completion = llm.complete("s", "p", model="claude-opus-5-5")
-    assert flag_value(claude.calls[1][0], "--model") == "claude-opus-5-5"
-    assert completion.model == "claude-opus-5-5"
+    assert flag_value(claude.calls[0][0], "--model") == "claude-sonnet-5-6"
+    completion = llm.complete("s", "p", model="claude-opus-5-6")
+    assert flag_value(claude.calls[1][0], "--model") == "claude-opus-5-6"
+    assert completion.model == "claude-opus-5-6"
 
 
 def test_claude_cli_input_tokens_count_the_whole_prompt_including_cache(
@@ -468,7 +468,7 @@ def test_real_claude_cli_answers_with_usage_and_cost():
     assert completion.input_tokens > 0
     assert completion.output_tokens > 0
     assert completion.cost_usd > 0
-    assert completion.model == "claude-sonnet-5-5"
+    assert completion.model == "claude-sonnet-5-6"
 
 
 @pytest.mark.skipif(not os.environ.get("GOOGLE_API_KEY"), reason="no GOOGLE_API_KEY")

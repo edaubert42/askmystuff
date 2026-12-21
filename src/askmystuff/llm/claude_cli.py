@@ -7,7 +7,7 @@ from typing import Any
 
 from askmystuff.llm.completion import Completion, LLMError, failure
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-sonnet-5-6"
 TIMEOUT_S = 600
 
 
