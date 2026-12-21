@@ -67,6 +67,18 @@ def test_the_strip_reads_the_latest_results_file_like_the_benchmark_page(
         assert number in bench  # the figures are the benchmark page's
 
 
+def test_the_baseline_of_ci_never_replaces_the_latest_run_in_the_strip(
+    home_client: TestClient, write: Write
+) -> None:
+    write("2026-12-10-gemini.jsonl")
+    slower = [row(mode, "q1", "single", True, 20.0, 0.5) for mode in ("rag", "full")]
+    write("baseline-ci.jsonl", slower)
+
+    full, rag = lanes(home_client.get("/").text)
+
+    assert "9,0 s" in full and "3,0 s" in rag
+
+
 # --- criterion 2: the bars' lengths, filled when the page opens --------------------------------
 
 

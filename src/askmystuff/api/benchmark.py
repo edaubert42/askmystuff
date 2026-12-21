@@ -1,9 +1,9 @@
 """The benchmark page: the latest results of `eval.run`, as bar charts drawn in SVG.
 
-`render(results_dir)` reads the last `*.jsonl` by name (they start with the run's date); no file,
-or one that is not a results file, gives a page that says so. The numbers are those of
-`eval.report`, worked out again: `api` and `eval` do not import each other. Charts are inline SVG,
-coloured by the classes of `page.css`.
+`render(results_dir)` reads the last `*.jsonl` whose name starts with a run's date, so never CI's
+`baseline-ci.jsonl`; no file, or one that is not a results file, gives a page that says so. The
+numbers are those of `eval.report`, worked out again: `api` and `eval` do not import each other.
+Charts are inline SVG, coloured by the classes of `page.css`.
 """
 
 import json
@@ -123,7 +123,7 @@ def latest(results_dir: Path) -> tuple[Path, list[Row]] | None:
     None when there is no file or the last one is not a results file.
     """
     try:  # a missing folder globs to nothing
-        path = sorted(results_dir.glob("*.jsonl"))[-1]
+        path = sorted(results_dir.glob("[0-9]*.jsonl"))[-1]
         return path, read_results(path)
     except (IndexError, ValueError):
         return None

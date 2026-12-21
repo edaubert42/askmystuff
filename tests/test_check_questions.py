@@ -121,10 +121,10 @@ def test_every_failing_question_is_listed(run: Any) -> None:
     assert "tv-02" in err and "tv-03" in err and "tv-01" not in err
 
 
-# The real reference set. The car's 5 questions wait for a manual a runner can download (#26).
+# The real reference set.
 QUESTIONS = check_questions.load(ROOT / "eval/questions.jsonl")
 SUBSET = (ROOT / "eval/ci_subset.txt").read_text().split()
-DEVICES = {m.slug for m in load_manuals(ROOT / "data/manuals.yaml")} - {"dacia-duster"}
+DEVICES = {m.slug for m in load_manuals(ROOT / "data/manuals.yaml")}
 
 
 def test_each_device_has_2_single_1_two_page_1_no_answer_1_trap() -> None:
@@ -132,7 +132,7 @@ def test_each_device_has_2_single_1_two_page_1_no_answer_1_trap() -> None:
     for device in DEVICES:
         types = Counter(q.type for q in QUESTIONS if q.device == device)
         assert types == {"single": 2, "two_page": 1, "no_answer": 1, "trap": 1}, device
-    assert len({q.id for q in QUESTIONS}) == len(QUESTIONS) == 35
+    assert len({q.id for q in QUESTIONS}) == len(QUESTIONS) == 40
 
 
 def test_every_reference_question_has_the_shape_of_its_type() -> None:
