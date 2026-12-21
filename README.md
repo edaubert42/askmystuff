@@ -6,7 +6,7 @@ askmystuff also measures one question: **does a device manual still need RAG whe
 
 Work in progress: the results (correctness, latency, cost) will be published here. [Status](#status) says what is built today.
 
-**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run what exists](#run-what-exists) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
+**Contents:** [Why](#why) · [The comparison](#the-comparison) · [The devices](#the-devices) · [How it will be measured](#how-it-will-be-measured) · [Architecture](#architecture) · [Layout](#layout) · [Status](#status) · [Run it locally](#run-it-locally) · [Deploy](#deploy) · [How it is built](#how-it-is-built) · [Out of scope](#out-of-scope)
 
 ## Why
 
@@ -126,19 +126,19 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] Five prompt-injection tests for `ask` and the agent, against the real model (`tests/injection/`); excerpts, questions and tool results reach the prompt in tags their text cannot close
 - [x] The agent's trajectory evaluation: `uv run python -m askmystuff.eval.trajectory [--subset ci]` asks the agent each reference question with its device named, scores whether it searched that device's manual and no other, and the number of steps, in `eval/results/<date>-trajectory.json` and a table
 
-## Run what exists
+## Run it locally
 
-Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Needs [uv](https://docs.astral.sh/uv/), Docker and a Gemini API key. Answers come from the Claude CLI, signed in, or from Gemini with `ASKMYSTUFF_LLM=gemini` in `.env`.
 
 ```bash
 git clone https://github.com/edaubert42/askmystuff.git && cd askmystuff
-uv sync
-uv run python -m askmystuff.fetch    # downloads the 8 manuals to data/pdf/, with manifest.json
-docker compose up -d --wait db       # the Postgres with pgvector; export DATABASE_URL from .env.example
-uv run python -m askmystuff.db migrate
-uv run python -m askmystuff.ingest   # chunks and embeds the manuals (needs GOOGLE_API_KEY)
-uv run pytest
+cp .env.example .env    # then set GOOGLE_API_KEY in it
+docker compose up -d --wait db
+uv run --env-file .env sh -c 'python -m askmystuff.fetch && python -m askmystuff.db migrate && python -m askmystuff.ingest'
+uv run --env-file .env uvicorn askmystuff.api:app    # http://127.0.0.1:8000
 ```
+
+The fourth command downloads the 8 manuals to `data/pdf/`, creates the tables, then chunks and embeds each page. `uv run --env-file .env pytest` runs the tests.
 
 Tests marked `live` call the real model and are skipped unless `ASKMYSTUFF_LIVE=1`: `ASKMYSTUFF_LIVE=1 uv run pytest -m live` runs the prompt-injection cases with the backend of `ASKMYSTUFF_LLM`.
 
@@ -176,6 +176,23 @@ Locally: `docker build -t askmystuff . && docker run --network host -e DATABASE_
 ## How it is built
 
 Coding agents build askmystuff from GitHub issues, in GitHub Actions (`.github/workflows/agent-*.yml`). I write the issues, with acceptance criteria, and the design.
+
+```mermaid
+flowchart LR
+    I["Issue<br/>labeled ready-for-agent"] --> C["Coder"]
+    C -- questions --> Q["Answerer"] --> C
+    C --> PR["Pull request"]
+    PR --> CI["CI<br/>tests, types, layout, secrets"]
+    PR --> R["Reviewer"]
+    PR -- "ingestion, retrieval or prompts" --> E["Evaluation<br/>15 questions against main"]
+    CI -- red --> F["Fixer"]
+    R -- "changes needed" --> F
+    F --> PR
+    R -- "changes needed, 3rd time" --> O["Me"]
+    CI -- green --> M["Auto-merge"]
+    R -- "ready to merge" --> M
+    M -- "issues it unblocked" --> I
+```
 
 | Agent | What it does |
 |---|---|
