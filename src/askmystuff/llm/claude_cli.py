@@ -33,8 +33,11 @@ def complete(system: str, prompt: str, model: str | None = None) -> Completion:
         "--tools",
         "",
         "--no-session-persistence",
-        # Not the developer's settings, MCP servers or skills: their hooks and plugins would
-        # add text to the prompt and to the answer.
+        # Not the developer's settings, memory, MCP servers or skills: they would add text to the
+        # prompt and to the answer. Not --bare, which refuses the subscription login.
+        # shortcut: the CLI still adds its environment and the account's email, until --bare takes
+        # that login.
+        "--safe-mode",
         "--setting-sources",
         "",
         "--strict-mcp-config",

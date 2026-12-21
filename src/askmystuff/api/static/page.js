@@ -120,18 +120,30 @@ function link(device, n, className) {
   return a;
 }
 
+// The Markdown the model writes, **bold** and *italic*, as elements; any HTML stays text.
+function styled(text) {
+  const nodes = [];
+  let last = 0;
+  for (const m of text.matchAll(/\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*/g)) {
+    nodes.push(text.slice(last, m.index), m[1] ? el("strong", "", m[1]) : el("em", "", m[2]));
+    last = m.index + m[0].length;
+  }
+  return [...nodes, text.slice(last)];
+}
+
 // The text with each [slug p.N] marker replaced by a link to the page, for the pages that were cited.
-function body(text, device, pages) {
+function body(answer, device, pages) {
+  const text = answer.replace(/^( *)[*-] /gm, "$1• ");
   const p = el("p");
   let last = 0;
   for (const m of text.matchAll(/\s*\[([^[\]]*)\]/g)) {
-    p.append(text.slice(last, m.index));
+    p.append(...styled(text.slice(last, m.index)));
     for (const n of m[1].matchAll(/p\.\s?(\d+)/g)) {
       if (pages.includes(Number(n[1]))) p.append(" ", link(device, Number(n[1]), "cite"));
     }
     last = m.index + m[0].length;
   }
-  p.append(text.slice(last));
+  p.append(...styled(text.slice(last)));
   return p;
 }
 

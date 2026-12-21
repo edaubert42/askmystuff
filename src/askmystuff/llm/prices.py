@@ -1,7 +1,7 @@
 """USD prices per 1M tokens, for backends whose API does not report a cost.
 
-Standard prices, from https://ai.google.dev/gemini-api/docs/pricing. Not the introductory
-rate ($0.75 / $3.75), which ends on 2026-12-31: benchmark costs must stay valid after that.
+Standard prices, from https://ai.google.dev/gemini-api/docs/pricing, also on the free tier:
+the benchmark compares what the answers would cost.
 """
 
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ class Price:
 
 
 PRICES: dict[str, Price] = {
-    "gemini-3.8-flash": Price(input_per_million=1.50, output_per_million=7.50),
+    "gemini-3.5-flash-lite": Price(input_per_million=0.30, output_per_million=2.50),
 }
 
 
