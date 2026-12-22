@@ -1,6 +1,6 @@
 # askmystuff
 
-Ask a question about one of your devices, get an answer that cites the manual and the page. **[Try it](https://askmystuff-production.up.railway.app)** (in French, like the manuals).
+Ask a question about one of your devices, get an answer that cites the manual and the page. **[Try it](https://askmystuff-production.up.railway.app)** (ask in English or French; the manuals are in French).
 
 ![A question about hot tyres, answered from page 323 of the car's manual](docs/demo/demo.gif)
 

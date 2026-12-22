@@ -27,8 +27,8 @@ def test_the_ragga_button_sits_at_the_right_of_the_header_with_its_label(page: P
     button = page.locator("header .ragga")
 
     expect(button).to_have_attribute("aria-expanded", "false")
-    expect(button).to_have_attribute("aria-label", "Écouter un extrait : Selah Sue, Raggamuffin")
-    expect(button).to_have_text("RAG… ragga ?", use_inner_text=True)
+    expect(button).to_have_attribute("aria-label", "Play an extract: Selah Sue, Raggamuffin")
+    expect(button).to_have_text("RAG… ragga?", use_inner_text=True)
     expect(button.locator(".eq i")).to_have_count(3)
     expect(button.locator("svg use")).to_have_attribute("href", "#play")
     github, box = page.locator("header nav a[href*=github]").bounding_box(), button.bounding_box()
@@ -38,7 +38,7 @@ def test_the_ragga_button_sits_at_the_right_of_the_header_with_its_label(page: P
 def test_the_ragga_label_is_short_under_560_px(open_page: OpenPage) -> None:
     page = open_page(viewport={"width": 390, "height": 844})
 
-    expect(page.locator("header .ragga .txt")).to_have_text("ragga ?", use_inner_text=True)
+    expect(page.locator("header .ragga .txt")).to_have_text("ragga?", use_inner_text=True)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
 

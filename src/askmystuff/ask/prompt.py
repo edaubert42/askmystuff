@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 
 NOT_FOUND = "NOT_FOUND"
+LANGUAGE = "Answer in the language of the question, not in the language of the excerpts."
 
 SYSTEM = """\
 You answer a question about one device from excerpts of its manual, `{slug}`.
@@ -51,7 +52,8 @@ def user_prompt(slug: str, excerpts: list[Excerpt], question: str) -> str:
         text = as_data(e.text)
         blocks.append(f'<excerpt manual="{slug}" page="{e.page}"{section}>\n{text}\n</excerpt>')
     excerpts_block = "<excerpts>\n" + "\n".join(blocks) + "\n</excerpts>"
-    return f"{excerpts_block}\n\n<question>\n{as_data(question)}\n</question>"
+    # The rule is repeated last: under French excerpts, Gemini answered English questions in French.
+    return f"{excerpts_block}\n\n<question>\n{as_data(question)}\n</question>\n\n{LANGUAGE}"
 
 
 def as_data(text: str) -> str:

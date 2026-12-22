@@ -46,17 +46,17 @@ def test_each_metric_has_a_chart_with_each_modes_value_written_on_its_bar(
     assert response.headers["content-type"].startswith("text/html")
     html = response.text
     assert len(svgs(html)) == 5
-    assert texts(chart(html, "Justesse")) == ["rag", "60 %", "full", "40 %"]
-    assert texts(chart(html, "Refus corrects")) == ["rag", "50 %", "full", "100 %"]
-    assert texts(chart(html, "Latence médiane")) == ["rag", "3,0 s", "full", "9,0 s"]
-    assert texts(chart(html, "Coût médian")) == ["rag", "$0,0020", "full", "$0,0310"]
-    assert texts(chart(html, "Rappel@5")) == ["rag", "67 %"]
+    assert texts(chart(html, "Correctness")) == ["rag", "60%", "full", "40%"]
+    assert texts(chart(html, "Correct refusals")) == ["rag", "50%", "full", "100%"]
+    assert texts(chart(html, "Median latency")) == ["rag", "3.0 s", "full", "9.0 s"]
+    assert texts(chart(html, "Median cost")) == ["rag", "$0.0020", "full", "$0.0310"]
+    assert texts(chart(html, "Recall@5")) == ["rag", "67%"]
 
 
 def test_a_bar_is_as_long_as_its_value(client: TestClient, write: Write) -> None:
     write()
 
-    svg = chart(client.get("/benchmark").text, "Justesse")
+    svg = chart(client.get("/benchmark").text, "Correctness")
 
     bars = re.findall(r"<rect\b[^>]*class=\"bar[^\"]*\"[^>]*width=\"([\d.]+)\"", svg)
     widths = [float(w) for w in bars]
@@ -71,7 +71,7 @@ def test_the_page_reads_the_latest_results_file(client: TestClient, write: Write
 
     html = client.get("/benchmark").text
 
-    assert texts(chart(html, "Justesse")) == ["rag", "60 %", "full", "40 %"]
+    assert texts(chart(html, "Correctness")) == ["rag", "60%", "full", "40%"]
     assert "2026-12-10" in html and "2026-11-01" not in html
 
 
@@ -81,7 +81,7 @@ def test_the_baseline_of_ci_never_hides_the_latest_run(client: TestClient, write
 
     html = client.get("/benchmark").text
 
-    assert texts(chart(html, "Justesse")) == ["rag", "60 %", "full", "40 %"]
+    assert texts(chart(html, "Correctness")) == ["rag", "60%", "full", "40%"]
     assert "2026-12-10" in html
 
 
@@ -90,7 +90,7 @@ def test_a_mode_missing_from_the_file_has_no_bar(client: TestClient, write: Writ
 
     html = client.get("/benchmark").text
 
-    assert texts(chart(html, "Justesse")) == ["rag", "60 %"]
+    assert texts(chart(html, "Correctness")) == ["rag", "60%"]
 
 
 # --- criterion 2: inline SVG, nothing loaded, readable in both colour schemes -----------------
@@ -137,7 +137,7 @@ def test_under_the_charts_the_questions_the_model_the_date_and_the_noise_line(
     assert "5 questions" in below
     assert "gemini-test" in below
     assert "2026-12-10" in below
-    assert "Avec 40 questions, un écart de 1 ou 2 points est du bruit." in below
+    assert "With 40 questions, a gap of 1 or 2 points is noise." in below
 
 
 def test_the_model_written_in_a_results_file_cannot_inject_html(
@@ -172,7 +172,7 @@ def test_without_a_results_file_the_page_says_so_with_status_200(client: TestCli
     response = client.get("/benchmark")
 
     assert response.status_code == 200
-    assert "Aucun résultat" in response.text
+    assert "No readable results" in response.text
     assert not svgs(response.text)
     assert 'href="/"' in response.text
 
@@ -183,7 +183,7 @@ def test_without_a_results_folder_the_page_says_so_too(tmp_path: Path) -> None:
     response = TestClient(app).get("/benchmark")
 
     assert response.status_code == 200
-    assert "Aucun résultat" in response.text
+    assert "No readable results" in response.text
 
 
 def test_a_file_that_is_not_a_results_file_gives_the_empty_state_not_an_error(
@@ -194,7 +194,7 @@ def test_a_file_that_is_not_a_results_file_gives_the_empty_state_not_an_error(
     response = client.get("/benchmark")
 
     assert response.status_code == 200
-    assert "Aucun résultat" in response.text
+    assert "No readable results" in response.text
 
 
 def test_the_default_results_folder_is_the_repositorys_eval_results() -> None:

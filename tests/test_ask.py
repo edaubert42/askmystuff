@@ -138,6 +138,17 @@ def test_the_system_prompt_sets_the_rules(fake: FakeModel) -> None:
     assert "reply exactly NOT_FOUND" in system
 
 
+def test_the_language_of_the_answer_is_said_again_after_the_question(fake: FakeModel) -> None:
+    """Said in the system prompt only, Gemini answered 5 English questions of 6 in French."""
+    ask("printer", QUESTION)
+
+    after = fake.prompt.split("</question>")[1]
+    assert (
+        after.strip()
+        == "Answer in the language of the question, not in the language of the excerpts."
+    )
+
+
 # --- criterion 3: citations -----------------------------------------------------------------------
 
 

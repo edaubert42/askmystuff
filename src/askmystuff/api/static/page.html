@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,8 +31,8 @@
   <div class="mark"><b>a</b>askmystuff</div>
   <nav><a href="/benchmark">Benchmark</a><a href="https://github.com/edaubert42/askmystuff">GitHub</a>
     <button class="ragga" id="ragga" type="button" aria-expanded="false" aria-controls="tune"
-            aria-label="Écouter un extrait : Selah Sue, Raggamuffin">
-      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="txt"><span class="long">RAG… </span>ragga ?</span>
+            aria-label="Play an extract: Selah Sue, Raggamuffin">
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="txt"><span class="long">RAG… </span>ragga?</span>
       <span class="pl" aria-hidden="true"><svg class="i"><use href="#play"/></svg></span>
     </button></nav>
   <div class="tune" id="tune" hidden><div class="embed" id="embed"></div><p>Selah Sue · Raggamuffin</p></div>
@@ -40,35 +40,35 @@
 
 <main class="wrap">
   <section class="hero">
-    <span class="eyebrow"><i></i>8 manuels constructeur · recherche hybride · Gemini</span>
-    <h1><abbr title="Read The F*** Manual">RTFM</abbr> ? Plus besoin.<br>
-      <em>Posez la question.</em></h1>
-    <p class="lede">Un LLM peut lire un manuel entier d’un coup. Le RAG n’en lit que les 5 bons passages. askmystuff compare les deux sur 8 vrais manuels : justesse, vitesse, coût.</p>
+    <span class="eyebrow"><i></i>8 manufacturer manuals · hybrid search · Gemini</span>
+    <h1><abbr title="Read The F*** Manual">RTFM</abbr>? Not anymore.<br>
+      <em>Just ask.</em></h1>
+    <p class="lede">An LLM can read a whole manual at once. RAG reads only the 5 right passages. askmystuff compares the two on 8 real manuals: correctness, speed, cost.</p>
   </section>
 
   <form class="ask" id="form">
     <input class="q" id="question" type="text" maxlength="500" autocomplete="off" required
-           placeholder="Ex. : comment vérifier la pression de mes pneus ?" aria-label="Votre question">
-    <button class="send" type="submit" aria-label="Demander"><svg class="i"><use href="#arrow"/></svg></button>
+           placeholder="E.g. how do I check my tyre pressure?" aria-label="Your question">
+    <button class="send" type="submit" aria-label="Ask"><svg class="i"><use href="#arrow"/></svg></button>
   </form>
-  <div class="chips" id="devices" role="group" aria-label="Appareil">
+  <div class="chips" id="devices" role="group" aria-label="Device">
     <button type="button" class="chip" data-slug="" aria-pressed="true"><svg class="i"><use href="#auto"/></svg>Auto</button>
   </div>
-  <div class="detected" id="detected" hidden><span id="how">Appareil</span>
+  <div class="detected" id="detected" hidden><span id="how">Device</span>
     <span class="tag" id="tag"></span>
-    <button type="button" id="change">Changer</button>
+    <button type="button" id="change">Change</button>
   </div>
   <div id="answer" aria-live="polite"></div>
   <!--race-->
 
   <section class="try">
-    <h2 class="label">Essayez</h2>
-    <button type="button" data-slug="epson-ecotank-et-2830"><svg class="i"><use href="#printer"/></svg><span>Comment remplir les réservoirs d’encre ?</span><small>Epson ET-2830</small></button>
-    <button type="button" data-slug="dacia-duster"><svg class="i"><use href="#car"/></svg><span>Quelle pression de pneus pour le Duster chargé ?</span><small>Dacia Duster</small></button>
-    <button type="button" data-slug="bose-qc-ultra-headphones"><svg class="i"><use href="#headphones"/></svg><span>Comment réinitialiser le casque ?</span><small>Bose QC Ultra</small></button>
+    <h2 class="label">Try</h2>
+    <button type="button" data-slug="epson-ecotank-et-2830"><svg class="i"><use href="#printer"/></svg><span>How do I refill the ink tanks?</span><small>Epson ET-2830</small></button>
+    <button type="button" data-slug="dacia-duster"><svg class="i"><use href="#car"/></svg><span>What tyre pressure for a loaded Duster?</span><small>Dacia Duster</small></button>
+    <button type="button" data-slug="bose-qc-ultra-headphones"><svg class="i"><use href="#headphones"/></svg><span>How do I reset the headphones?</span><small>Bose QC Ultra</small></button>
   </section>
 </main>
 
-<footer>Les réponses sont générées : vérifiez dans le manuel.<span>·</span><a href="https://github.com/edaubert42/askmystuff">Code sur GitHub</a></footer>
+<footer>Answers are generated: check them in the manual.<span>·</span><a href="https://github.com/edaubert42/askmystuff">Code on GitHub</a></footer>
 </body>
 </html>

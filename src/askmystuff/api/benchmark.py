@@ -17,8 +17,8 @@ __all__ = ["RESULTS_DIR", "render"]
 
 RESULTS_DIR = Path(__file__).parents[3] / "eval" / "results"
 UNANSWERABLE = ("no_answer", "trap")  # the question types whose right answer is a refusal
-NOISE = "Avec 40 questions, un écart de 1 ou 2 points est du bruit."
-EMPTY = "Aucun résultat lisible dans <code>eval/results</code> : lancez <code>eval.run</code>."
+NOISE = "With 40 questions, a gap of 1 or 2 points is noise."
+EMPTY = "No readable results in <code>eval/results</code>: run <code>eval.run</code>."
 
 Row = dict[str, Any]
 Values = dict[str, float]  # a metric of each mode that has one
@@ -29,15 +29,15 @@ PAGE = Path(__file__).with_name("static") / "benchmark.html"
 
 
 def percent(value: float) -> str:
-    return f"{value * 100:.0f} %"
+    return f"{value * 100:.0f}%"
 
 
 def seconds(value: float) -> str:
-    return f"{value:.1f} s".replace(".", ",")
+    return f"{value:.1f} s"
 
 
 def dollars(value: float) -> str:
-    return f"${value:.4f}".replace(".", ",")
+    return f"${value:.4f}"
 
 
 def _share(rows: Sequence[Row], test: Callable[[Row], bool]) -> float | None:
@@ -76,7 +76,7 @@ def chart(title: str, values: Values, show: Callable[[float], str], top: float) 
             f'height="{BAR_H}" rx="5"/>'
             f'<text class="value" x="{BAR_X + 8}" y="{y + 18}">{show(value)}</text>'
         )
-    label = escape(f"{title} : {summary}")
+    label = escape(f"{title}: {summary}")
     return (
         f'<svg class="chart" viewBox="0 0 {WIDTH} {len(values) * ROW_H + 4}" role="img" '
         f'aria-label="{label}">{"".join(parts)}</svg>'
@@ -84,11 +84,11 @@ def chart(title: str, values: Values, show: Callable[[float], str], top: float) 
 
 
 CHARTS: list[tuple[str, str, str, Callable[[float], str], float | None]] = [
-    ("Justesse", "plus haut, mieux", "correct", percent, 1.0),
-    ("Refus corrects", "plus haut, mieux", "refusals", percent, 1.0),
-    ("Latence médiane", "plus bas, mieux", "latency", seconds, None),
-    ("Coût médian", "plus bas, mieux", "cost", dollars, None),
-    ("Rappel@5", "recherche de rag seulement", "recall", percent, 1.0),
+    ("Correctness", "higher is better", "correct", percent, 1.0),
+    ("Correct refusals", "higher is better", "refusals", percent, 1.0),
+    ("Median latency", "lower is better", "latency", seconds, None),
+    ("Median cost", "lower is better", "cost", dollars, None),
+    ("Recall@5", "rag's search only", "recall", percent, 1.0),
 ]
 
 
@@ -140,7 +140,7 @@ def facts(rows: Sequence[Row], path: Path) -> str:
     models = sorted({str(r["model"]) for r in rows if r["status"] == "ok" and r.get("model")})
     return (
         f'<div class="facts"><p>{questions(rows)}'
-        f" · modèle : {escape(', '.join(models) or '-')} · lancé le {escape(path.name[:10])}</p>"
+        f" · model: {escape(', '.join(models) or '-')} · run on {escape(path.name[:10])}</p>"
         f"<p>{NOISE}</p></div>"
     )
 
