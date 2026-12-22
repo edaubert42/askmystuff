@@ -3,7 +3,7 @@
 An agent PR (`agent/*` branch) merges when every required check passed on its last commit,
 the reviewer's latest verdict came after that commit and says `ready to merge`, and it changes
 nothing under `.github/`: a PR that touches the workflows waits for the owner.
-After the merge it closes the issues the PR names and prints them, one per line.
+After the merge it deletes the branch, closes the issues the PR names and prints them, one per line.
 
 Usage: python3 tools/merge_ready.py BRANCH   (why it does not merge goes to stderr)
 Exit 0: merged, or waiting. Exit 2: ready but in conflict with main, for the fixer to merge main.
@@ -83,6 +83,11 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     if done.returncode:
         print(f"PR #{number} not merged: {done.stderr.strip()}", file=sys.stderr)
         return 1
+    # GitHub's "delete head branches" setting skips the merges github-actions[bot] makes.
+    ref = f"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}"
+    done = run(["gh", "api", "-X", "DELETE", ref], capture_output=True, text=True)
+    if done.returncode:
+        print(f"PR #{number} merged, {branch} not deleted: {done.stderr.strip()}", file=sys.stderr)
     # A merge made with GITHUB_TOKEN fires no workflow: close the issues here, for the next step.
     for issue in dict.fromkeys(_CLOSES.findall(pr["body"] or "")):
         run(
