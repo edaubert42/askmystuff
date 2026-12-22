@@ -16,6 +16,7 @@ from merge_ready import EVALUATED, main
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/agent-merge.yml"
 FIXER = Path(__file__).parents[1] / ".github/workflows/agent-fixer.yml"
 BRANCH = "agent/issue-4-ingest"
+DELETE_BRANCH = ["gh", "api", "-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/refs/heads/{BRANCH}"]
 Cap = pytest.CaptureFixture[str]
 GREEN = ["checks", "size", "secrets", "description", "review"]
 
@@ -46,6 +47,7 @@ class FakeGh:
     def __init__(self, pr: dict[str, Any], comments: list[dict[str, Any]], refuse: str = ""):
         self.pr, self.comments, self.calls = pr, comments, list[list[str]]()
         self.refuse = refuse  # what GitHub answers when it refuses the merge
+        self.keep_branch = ""  # what GitHub answers when it refuses to delete the branch
 
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
@@ -53,6 +55,8 @@ class FakeGh:
             out = json.dumps([{"number": self.pr["number"]}] if self.pr else [])
         elif cmd[1:3] == ["pr", "view"]:
             out = json.dumps(self.pr)
+        elif cmd == DELETE_BRANCH:
+            return subprocess.CompletedProcess(cmd, bool(self.keep_branch), "", self.keep_branch)
         elif cmd[1] == "api":
             out = "\n".join(json.dumps(c) for c in self.comments)
         elif cmd[1:3] == ["pr", "merge"] and self.refuse:
@@ -188,6 +192,23 @@ def test_a_merge_github_refuses_fails_with_its_reason_and_closes_nothing(capsys:
     out, err = _run(gh, capsys, code=1)
     assert out == "" and "Required status check is expected" in err
     assert not any(c[1:3] == ["issue", "close"] for c in gh.calls)
+
+
+def test_the_branch_is_deleted_only_after_the_merge(capsys: Cap):
+    gh = FakeGh(_pr(), [_verdict("ready to merge")])
+    _run(gh, capsys)
+    merge = next(i for i, c in enumerate(gh.calls) if c[1:3] == ["pr", "merge"])
+    assert DELETE_BRANCH in gh.calls[merge:]
+    refused = FakeGh(_pr(), [_verdict("ready to merge")], refuse="no")
+    _run(refused, capsys, code=1)
+    assert DELETE_BRANCH not in refused.calls
+
+
+def test_a_branch_github_keeps_is_reported_and_the_issue_still_closes(capsys: Cap):
+    gh = FakeGh(_pr(), [_verdict("ready to merge")])
+    gh.keep_branch = "HTTP 403"
+    out, err = _run(gh, capsys)
+    assert out.split() == ["4"] and "HTTP 403" in err
 
 
 def _merge_step(tmp_path: Path, code: int, out: str = "") -> tuple[int, str]:
