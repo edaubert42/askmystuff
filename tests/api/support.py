@@ -23,7 +23,6 @@ from askmystuff.llm import Completion
 PRINTER = "epson-ecotank-et-2830"  # real slugs: the page names and draws a device by its slug
 TV = "philips-tv-8501"
 GADGET = "unknown-gadget"
-APOS = chr(0x2019)  # the French typographic apostrophe of the page's texts
 QUESTION = "Comment recharger l'encre ?"
 DETECT_COST = 0.0008
 DETECT_S = 0.05  # how long the fake detection takes

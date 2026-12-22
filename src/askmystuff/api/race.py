@@ -12,8 +12,8 @@ from askmystuff.api import benchmark
 __all__ = ["render"]
 
 LANES = [  # the slower mode's lane first, as in the target
-    ("full", "LLM + manuel entier", "le manuel dans le prompt", ""),
-    ("rag", "RAG", "5 passages retrouvés", " me"),
+    ("full", "LLM + whole manual", "the manual in the prompt", ""),
+    ("rag", "RAG", "5 passages retrieved", " me"),
 ]
 
 
@@ -39,8 +39,8 @@ def render(results_dir: Path = benchmark.RESULTS_DIR) -> str:
         return ""
     lanes = "".join(lane(*spec, found) for spec in LANES)
     return (
-        '<div class="race" role="group" aria-label="Même question, deux méthodes">'
-        f'<div class="race-title">Même question, deux méthodes</div>{lanes}'
-        f'<a class="race-note" href="/benchmark">Justesse jugée sur {benchmark.questions(rows)} '
-        "de référence · voir le benchmark</a></div>"
+        '<div class="race" role="group" aria-label="Same question, two methods">'
+        f'<div class="race-title">Same question, two methods</div>{lanes}'
+        f'<a class="race-note" href="/benchmark">Correctness judged on {benchmark.questions(rows)} '
+        "· see the benchmark</a></div>"
     )

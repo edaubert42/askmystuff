@@ -15,7 +15,7 @@ def test_the_home_page_and_its_static_files_are_served(client: TestClient) -> No
     assert home.status_code == 200
     assert home.headers["content-type"].startswith("text/html")
     assert '<abbr title="Read The F*** Manual">RTFM</abbr>' in home.text
-    assert "Posez la question." in home.text
+    assert "Just ask." in home.text
     for name, kind in zip(STATIC, ("text/css", "javascript"), strict=True):
         response = client.get(f"/static/{name}")
         assert response.status_code == 200, name
@@ -43,7 +43,7 @@ def test_the_served_page_has_the_ragga_button_but_nothing_from_spotify(client: T
     css = client.get("/static/page.css").text
     script = client.get("/static/page.js").text
 
-    assert "deux méthodes" not in html.lower()
+    assert "two methods" not in html.lower()
     assert "ragga" in html
     assert "<iframe" not in html
     assert re.findall(r"<script\b", html) == ["<script"]  # page.js alone

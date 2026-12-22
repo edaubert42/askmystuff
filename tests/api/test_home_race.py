@@ -14,7 +14,7 @@ from playwright.sync_api import expect
 from api.support import RESULTS, OpenPage, Write, row, submit
 from askmystuff.api import create_app
 
-TITLE = "Même question, deux méthodes"
+TITLE = "Same question, two methods"
 
 
 @pytest.fixture
@@ -46,10 +46,10 @@ def test_two_lanes_the_whole_manual_then_rag_with_their_medians_and_correctness(
     html = response.text
     assert TITLE in html
     full, rag = lanes(html)
-    assert full.startswith("LLM + manuel entier") and "9,0 s" in full
-    assert "$0,0310" in full and "40 %" in full
-    assert rag.startswith("RAG") and "3,0 s" in rag
-    assert "$0,0020" in rag and "60 %" in rag
+    assert full.startswith("LLM + whole manual") and "9.0 s" in full
+    assert "$0.0310" in full and "40%" in full
+    assert rag.startswith("RAG") and "3.0 s" in rag
+    assert "$0.0020" in rag and "60%" in rag
 
 
 def test_the_strip_reads_the_latest_results_file_like_the_benchmark_page(
@@ -62,8 +62,8 @@ def test_the_strip_reads_the_latest_results_file_like_the_benchmark_page(
     bench = home_client.get("/benchmark").text
 
     full, rag = lanes(html)
-    assert "9,0 s" in full and "3,0 s" in rag
-    for number in ("9,0 s", "3,0 s", "$0,0310", "$0,0020", "40 %", "60 %"):
+    assert "9.0 s" in full and "3.0 s" in rag
+    for number in ("9.0 s", "3.0 s", "$0.0310", "$0.0020", "40%", "60%"):
         assert number in bench  # the figures are the benchmark page's
 
 
@@ -76,7 +76,7 @@ def test_the_baseline_of_ci_never_replaces_the_latest_run_in_the_strip(
 
     full, rag = lanes(home_client.get("/").text)
 
-    assert "9,0 s" in full and "3,0 s" in rag
+    assert "9.0 s" in full and "3.0 s" in rag
 
 
 # --- criterion 2: the bars' lengths, filled when the page opens --------------------------------
@@ -141,7 +141,7 @@ def test_under_the_lanes_the_number_of_questions_links_to_the_benchmark(
 
     note = re.search(r'<a class="race-note" href="/benchmark">(.*?)</a>', html, flags=re.DOTALL)
     assert note is not None
-    assert note.group(1) == "Justesse jugée sur 5 questions de référence · voir le benchmark"
+    assert note.group(1) == "Correctness judged on 5 questions · see the benchmark"
     assert html.index("</div>", html.index('class="lane')) < note.start()  # under the lanes
 
 
@@ -151,7 +151,7 @@ def test_the_number_of_questions_is_that_of_the_results(
     modes = ("rag", "full")
     write(rows=[row(m, f"q{i}", "single", True, 1.0 + i, 0.1) for i in range(1, 8) for m in modes])
 
-    assert "sur 7 questions de référence" in home_client.get("/").text
+    assert "on 7 questions" in home_client.get("/").text
 
 
 # --- criterion 4: without both modes, no strip and no made-up number ----------------------------
@@ -163,7 +163,7 @@ def assert_no_strip(client: TestClient) -> None:
     assert response.status_code == 200
     assert TITLE not in response.text and 'class="race' not in response.text
     assert "<!--" not in response.text
-    assert "Posez la question." in response.text
+    assert "Just ask." in response.text
 
 
 def test_without_a_results_file_there_is_no_strip(home_client: TestClient) -> None:

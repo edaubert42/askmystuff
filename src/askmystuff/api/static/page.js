@@ -3,16 +3,16 @@ const KEY = "askmystuff.device";
 const PASSAGES = 5; // the passages the rag mode reads
 // Selah Sue, Raggamuffin: Spotify's embed streams a preview of up to 30 s; it loads only on a click.
 const TRACK = "https://open.spotify.com/embed/track/7gQn565GPnnoKUcKQ2FSxB";
-// French name and icon of each device by slug; any other device shows its label and a generic icon.
+// Name and icon of each device by slug; any other device shows its label and a generic icon.
 const LOOKS = {
-  "samsung-galaxy-s25": ["Téléphone", "phone"],
-  "thinkpad-p1-gen7": ["Portable", "laptop"],
+  "samsung-galaxy-s25": ["Phone", "phone"],
+  "thinkpad-p1-gen7": ["Laptop", "laptop"],
   "philips-tv-8501": ["TV", "tv"],
-  "philips-soundbar-tab5201": ["Barre de son", "soundbar"],
-  "bose-soundlink-micro": ["Enceinte", "speaker"],
-  "bose-qc-ultra-headphones": ["Casque", "headphones"],
-  "epson-ecotank-et-2830": ["Imprimante", "printer"],
-  "dacia-duster": ["Voiture", "car"],
+  "philips-soundbar-tab5201": ["Soundbar", "soundbar"],
+  "bose-soundlink-micro": ["Speaker", "speaker"],
+  "bose-qc-ultra-headphones": ["Headphones", "headphones"],
+  "epson-ecotank-et-2830": ["Printer", "printer"],
+  "dacia-duster": ["Car", "car"],
 };
 const form = document.getElementById("form");
 const input = document.getElementById("question");
@@ -56,15 +56,15 @@ function select(slug) {
   }
 }
 
-// A chip clicked after "Changer" asks the last question again with that device.
+// A chip clicked after "Change" asks the last question again with that device.
 function pick(slug) {
   select(slug);
   if (document.body.classList.contains("picking") && asked) ask(asked, slug);
 }
 
-// "Appareil détecté" when the server found the device, "Appareil" when it was picked.
+// "Device detected" when the server found the device, "Device" when it was picked.
 function showDevice(device, found) {
-  how.textContent = found ? "Appareil détecté" : "Appareil";
+  how.textContent = found ? "Device detected" : "Device";
   tag.replaceChildren(icon(look(device).icon),
     look(device).name + " · " + device.brand + " " + device.model);
   detected.hidden = false;
@@ -72,9 +72,9 @@ function showDevice(device, found) {
 
 function show(card) { out.replaceChildren(card); }
 
-// French numbers: 38 ms, 1,9 s, 0,004 $
-function seconds(s) { return s < 1 ? Math.round(s * 1000) + " ms" : s.toFixed(1).replace(".", ",") + " s"; }
-function dollars(c) { return c.toFixed(3).replace(".", ",") + " $"; }
+// 38 ms, 1.9 s, $0.004
+function seconds(s) { return s < 1 ? Math.round(s * 1000) + " ms" : s.toFixed(1) + " s"; }
+function dollars(c) { return "$" + c.toFixed(3); }
 
 // One box of the trace: the stage, its figures and a bar, the stage's share of the total time.
 function box(name, figures, share, className) {
@@ -94,21 +94,21 @@ function trace(a) {
   const tokens = a.input_tokens + a.output_tokens;
   const detection = t.detect_s > 0; // the device was not given
   const node = el("div", detection ? "trace detecting" : "trace");
-  if (detection) node.append(box("détection", seconds(t.detect_s), share(t.detect_s)));
+  if (detection) node.append(box("detection", seconds(t.detect_s), share(t.detect_s)));
   node.append(
     box("embed", seconds(t.embed_s), share(t.embed_s)),
-    box("recherche hybride", seconds(t.search_s) + " · " + PASSAGES + " passages", share(t.search_s)),
+    box("hybrid search", seconds(t.search_s) + " · " + PASSAGES + " passages", share(t.search_s)),
     box(a.model, seconds(t.model_s) + " · " + tokens + " tokens", share(t.model_s)),
-    box("coût", dollars(a.cost_usd), null, "cost"));
+    box("cost", dollars(a.cost_usd), null, "cost"));
   return node;
 }
 
 function waiting(auto) {
   const node = el("div", auto ? "trace detecting" : "trace");
-  if (auto) node.append(box("détection", "…", null, "now"));
+  if (auto) node.append(box("detection", "…", null, "now"));
   node.append(box("embed", "…", null, auto ? "wait" : "now"),
-    box("recherche hybride", "…", null, "wait"),
-    box("modèle", "en attente", null, "wait"), box("coût", "…", null, "cost"));
+    box("hybrid search", "…", null, "wait"),
+    box("model", "waiting", null, "wait"), box("cost", "…", null, "cost"));
   return node;
 }
 
@@ -151,11 +151,11 @@ function answerCard(a, device) {
   const pages = [...new Set(a.citations.map((c) => c.page))];
   const card = el("article", "card");
   const head = el("div", "head");
-  head.append(el("h2", "label", "Réponse"), el("span", "label", "RAG · " + PASSAGES + " passages lus"));
+  head.append(el("h2", "label", "Answer"), el("span", "label", "RAG · " + PASSAGES + " passages read"));
   card.append(head, body(a.text, device, pages));
   if (pages.length) {
     const sources = el("div", "sources");
-    sources.append(el("span", "label", "Dans le manuel"));
+    sources.append(el("span", "label", "In the manual"));
     for (const n of pages) {
       const src = link(device, n, "src");
       src.append(icon("ext"));
@@ -171,19 +171,19 @@ function refusedCard(a, device) {
   const card = el("article", "card refused");
   const ico = el("div", "ico");
   ico.append(icon("nobook"));
-  card.append(ico, el("h3", "", "Pas dans le manuel."),
-    el("p", "", "Les " + PASSAGES + " passages les plus proches du manuel du " + device.brand + " "
-      + device.model + " ne répondent pas à cette question. askmystuff ne devine pas."),
+  card.append(ico, el("h3", "", "Not in the manual."),
+    el("p", "", "The " + PASSAGES + " closest passages of the " + device.brand + " " + device.model
+      + " manual do not answer this question. askmystuff does not guess."),
     trace(a));
   return card;
 }
 
-// The question fits several manuels, or none was recognised: one card per device to pick from.
+// The question fits several manuals, or none was recognised: one card per device to pick from.
 function pickCard(slugs, question) {
   const options = slugs.map((s) => devices.find((d) => d.slug === s)).filter(Boolean);
-  const intro = options.length === 2 ? "Cette question peut concerner deux manuels."
-    : options.length < devices.length ? "Cette question peut concerner plusieurs manuels."
-    : "L’appareil n’a pas été reconnu.";
+  const intro = options.length === 2 ? "This question may be about two manuals."
+    : options.length < devices.length ? "This question may be about several manuals."
+    : "The device was not recognised.";
   const card = el("article", "card pick");
   const opts = el("div", "opts");
   for (const d of options) {
@@ -197,8 +197,8 @@ function pickCard(slugs, question) {
     button.addEventListener("click", () => ask(question, d.slug));
     opts.append(button);
   }
-  card.append(el("h3", "", "De quel appareil parlez-vous ?"),
-    el("p", "", intro + " Choisissez-en un, la réponse suit."), opts);
+  card.append(el("h3", "", "Which device do you mean?"),
+    el("p", "", intro + " Pick one, the answer follows."), opts);
   return card;
 }
 
@@ -206,7 +206,7 @@ function loadingCard(auto) {
   const card = el("article", "card");
   card.setAttribute("aria-busy", "true");
   const head = el("div", "head");
-  head.append(el("h2", "label", auto ? "Recherche de l’appareil…" : "Lecture du manuel…"),
+  head.append(el("h2", "label", auto ? "Finding the device…" : "Reading the manual…"),
     el("span", "label", "RAG"));
   card.append(head);
   for (const width of ["92%", "78%", "60%"]) {
@@ -230,7 +230,7 @@ async function loadDevices() {
     if (!reply.ok) throw new Error(reply.status);
     devices = await reply.json();
   } catch (e) {
-    show(failure("Les appareils n’ont pas pu être chargés. Rechargez la page."));
+    show(failure("The devices could not be loaded. Reload the page."));
     return;
   }
   for (const d of devices) {
@@ -271,9 +271,9 @@ async function ask(question, slug) {
       body: JSON.stringify(slug ? { device: slug, question } : { question }),
     });
     if (response.status === 429) {
-      reply(failure("10 questions par heure : réessayez plus tard."));
+      reply(failure("10 questions per hour: try again later."));
     } else if (!response.ok) {
-      reply(failure("Pas de réponse cette fois (" + response.status + "). Réessayez."));
+      reply(failure("No answer this time (" + response.status + "). Try again."));
     } else {
       const a = await response.json();
       if (a.choose) {
@@ -285,7 +285,7 @@ async function ask(question, slug) {
       }
     }
   } catch (e) {
-    reply(failure("Pas de réponse cette fois. Réessayez."));
+    reply(failure("No answer this time. Try again."));
   }
 }
 

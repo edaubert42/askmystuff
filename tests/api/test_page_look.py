@@ -59,7 +59,7 @@ def test_every_control_is_reachable_from_the_keyboard_with_a_visible_focus(page:
         assert style != "none" and width > 0, page.evaluate("document.activeElement.outerHTML")
 
     page.keyboard.press("Enter")  # on the last question to try
-    expect(page.locator("#question")).to_have_value("Comment réinitialiser le casque ?")
+    expect(page.locator("#question")).to_have_value("How do I reset the headphones?")
     page.locator("#question").focus()
     page.keyboard.press("Tab")
     page.keyboard.press("Enter")  # the send button submits
