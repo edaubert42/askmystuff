@@ -50,12 +50,12 @@ The repository holds the manuals' links (`data/manuals.yaml`) and a download scr
 
 ## Evaluation
 
-- **Reference set**: 40 questions, 5 per device: single-page, two-page, no-answer (must refuse), and cross-device traps.
+- **Reference set**: 200 questions, 25 per device: single-page, two-page, no-answer (must refuse), and cross-device traps.
   Questions are drafted by an LLM together with an exact quote from the expected page; a script rejects any question whose quote is not on that page; a human checks a random sample of 10.
 - **Metrics**: recall@5 (expected page among retrieved chunks), correctness and faithfulness (LLM judge from another model family than the answering model, checked by hand on 10 answers), correct refusals, median latency, median cost.
 - **In CI**: every pull request that touches ingestion, retrieval or prompts runs a 15-question subset and posts the difference with `main`. A drop in recall@5 or correct refusals fails the check.
 - **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and in the README.
-- With 40 questions, a 1 or 2 point difference is noise; results say so.
+- With 200 questions, a difference of a few points is noise; results say so.
 
 ## Demo
 

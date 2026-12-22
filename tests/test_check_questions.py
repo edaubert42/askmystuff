@@ -127,12 +127,12 @@ SUBSET = (ROOT / "eval/ci_subset.txt").read_text().split()
 DEVICES = {m.slug for m in load_manuals(ROOT / "data/manuals.yaml")}
 
 
-def test_each_device_has_2_single_1_two_page_1_no_answer_1_trap() -> None:
+def test_each_device_has_10_single_5_two_page_5_no_answer_5_trap() -> None:
     assert {q.device for q in QUESTIONS} == DEVICES
     for device in DEVICES:
         types = Counter(q.type for q in QUESTIONS if q.device == device)
-        assert types == {"single": 2, "two_page": 1, "no_answer": 1, "trap": 1}, device
-    assert len({q.id for q in QUESTIONS}) == len(QUESTIONS) == 40
+        assert types == {"single": 10, "two_page": 5, "no_answer": 5, "trap": 5}, device
+    assert len({q.id for q in QUESTIONS}) == len(QUESTIONS) == 200
 
 
 def test_every_reference_question_has_the_shape_of_its_type() -> None:
