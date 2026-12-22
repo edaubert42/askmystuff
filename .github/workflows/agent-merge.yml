@@ -7,7 +7,7 @@ name: Agent merge
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only, never the PR's
-    workflows: [CI, Agent reviewer, PR description]
+    workflows: [CI, Agent reviewer, PR description, Eval]
     types: [completed]
   # GitHub runs no CI on a PR in conflict with main, so no other event would ever wake it up.
   schedule:

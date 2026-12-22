@@ -67,7 +67,7 @@ The two close pairs test that retrieval stays within the selected device.
 - **40 reference questions**, 5 per device: an answer on one page, an answer across two pages, no answer in the manual (the model must refuse), and cross-device traps. Each question comes with an exact quote from the expected page, and a script rejects it when the quote is not on that page. A human checks a random sample of 10.
 - **Metrics**: recall@5 (the expected page is among the retrieved chunks), correctness and faithfulness of the answer, correct refusals, median latency and median cost per answer.
 - **The judge** of correctness and faithfulness is a model from another family than the one that answers, and 10 of its verdicts are to be checked by hand ([how](eval/JUDGE_CHECK.md)).
-- **In CI** (next step, not merged yet): a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
+- **In CI**: a pull request that touches ingestion, retrieval or prompts runs 15 of the questions and posts the difference with `main`. A drop in recall@5 or in correct refusals fails the check.
 - **Reference run**: one full run of both modes with the demo's model, published in `eval/results/` and [above](#results).
 - With 40 questions, one question is 2.5 points: a gap of one or two questions is noise.
 
@@ -142,7 +142,7 @@ CI enforces it: `lint-imports` checks these layers and that no package has an im
 - [x] `uv run python -m askmystuff.eval.run --mode rag --mode full [--subset ci] [--resume EARLIER.jsonl] [--compare EARLIER.jsonl]`: asks every question, judges it, writes `eval/results/<date>-<backend>.jsonl` and the table next to it (correctness, faithfulness, correct refusals, recall@5, latency, cost; a manual too long for `full` is `context_overflow`); `--resume` completes an interrupted run, asking only what it lacks or what failed; `--compare` prints the differences and exits 1 when recall@5 or correct refusals dropped, `--comment comment.md` writes the pull request's comment; the CI baseline and when to refresh it: [eval/README.md](eval/README.md) (needs ingested manuals)
 - [x] `GET /benchmark`: bar charts of `rag` against `full` (correctness, correct refusals, median latency and cost, recall@5) from the latest `eval/results/*.jsonl`, linked from the home page
 - [x] The reference run of both modes ([Results](#results))
-- [ ] The evaluation on pull requests: 15 questions, compared with `main`
+- [x] The evaluation on pull requests: 15 questions, compared with `main` (`.github/workflows/eval.yml`)
 - [x] An MCP server over stdio: `list_devices` and `search_manual(device, query)`
 - [x] `python -m askmystuff.agent "question"`: a tool loop without a framework over `list_devices` and `search_manual`, at most 6 tool calls, with the citations and refusals of `ask`
 - [x] The agent's memory: with `--user ID`, `remember_device` and `my_devices` keep the devices the user owns in `user_devices`, and each run starts knowing them
@@ -207,7 +207,7 @@ flowchart LR
     C --> PR["Pull request"]
     PR --> CI["CI<br/>tests, types, layout, secrets"]
     PR --> R["Reviewer"]
-    PR -- "ingestion, retrieval or prompts" --> E["Evaluation (next step)<br/>15 questions against main"]
+    PR -- "ingestion, retrieval or prompts" --> E["Evaluation<br/>15 questions against main"]
     CI -- red --> F["Fixer"]
     R -- "changes needed" --> F
     F --> PR
@@ -227,7 +227,7 @@ flowchart LR
 
 Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
 
-An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
+An agent's pull request merges once CI is green, the evaluation too when it runs, and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md), [ADR 0002](docs/adr/0002-eval-gates-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
 
 Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
 

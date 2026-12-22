@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
-from merge_ready import main
+from merge_ready import EVALUATED, main
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/agent-merge.yml"
 FIXER = Path(__file__).parents[1] / ".github/workflows/agent-fixer.yml"
@@ -134,6 +134,32 @@ def test_a_queued_job_outside_the_required_checks_does_not_hold_the_merge(capsys
     assert gh.merged()
 
 
+@pytest.mark.parametrize(
+    ("evaluation", "merges"),
+    [
+        ([{"name": "eval", "status": "COMPLETED", "conclusion": "FAILURE"}], False),
+        ([{"name": "eval", "status": "IN_PROGRESS", "conclusion": None}], False),
+        ([], False),  # queued behind the run of an earlier push, it has no check yet
+        ([{"name": "eval", "status": "COMPLETED", "conclusion": "SUCCESS"}], True),
+    ],
+    ids=["red", "running", "queued", "green"],
+)
+def test_a_pr_that_can_change_the_answers_waits_for_a_green_evaluation(
+    evaluation: list[dict[str, Any]], merges: bool, capsys: Cap
+):
+    files = [{"path": "README.md"}, {"path": "src/askmystuff/retrieval/search.py"}]
+    rollup = _pr()["statusCheckRollup"] + evaluation
+    gh = FakeGh(_pr(files=files, statusCheckRollup=rollup), [_verdict("ready to merge")])
+    _, err = _run(gh, capsys)
+    assert gh.merged() is merges
+    assert merges or "eval" in err
+
+
+def test_the_merge_waits_for_the_evaluation_on_the_very_paths_that_start_it():
+    evaluation = yaml.safe_load(WORKFLOW.with_name("eval.yml").read_text())
+    assert set(EVALUATED) == set(evaluation[True]["pull_request"]["paths"])
+
+
 def test_no_open_pr_does_nothing(capsys: Cap):
     gh = FakeGh({}, [])
     assert _run(gh, capsys)[0] == ""
@@ -143,7 +169,7 @@ def test_no_open_pr_does_nothing(capsys: Cap):
 def test_workflow_runs_after_ci_and_review_and_starts_the_unblocked_issues():
     workflow = yaml.safe_load(WORKFLOW.read_text())
     runs = workflow[True]["workflow_run"]  # PyYAML reads the key `on` as True
-    assert {"CI", "Agent reviewer", "PR description"} <= set(runs["workflows"])
+    assert {"CI", "Agent reviewer", "PR description", "Eval"} <= set(runs["workflows"])
     script = WORKFLOW.read_text()
     assert "tools/merge_ready.py" in script and "tools/blockers.py unblocked" in script
     assert "persist-credentials: false" in script
