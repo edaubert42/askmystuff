@@ -13,6 +13,7 @@ Read before working:
 - **Secrets only in the environment.** `.env` locally (see `.env.example`), GitHub secrets in CI. Fixtures never hold anything that looks like a key or token: gitleaks fails the PR.
 - **One issue, one branch, one PR**, at most 200 changed lines of code and 400 of tests (counted apart), tests first. No new `# fmt: skip`. PR title: `Area: outcome sentence`. Fill in `.github/pull_request_template.md`: at most 150 words, CI checks it. To change a description, rewrite it; never append to it. Push only to your branch.
 - **New code goes in the folder of its stage** (README, `## Layout`). A structural change updates that tree, and the layers in `pyproject.toml`, in the same PR.
+- **The docs stay true.** Before opening a PR, grep `README.md` and `CLAUDE.md` for each feature, file, workflow or service it adds, moves or changes, and fix in the same PR every statement it makes false (the ticks of `## Status`, the commands of `## Run it locally`, the agents' descriptions). A claim in the docs is backed by code, a test or `data/manuals.yaml` on the PR's branch.
 - **Models are behind one interface.** Answering goes through `llm.complete()`; its backends are the Claude CLI (development, CI) and the Gemini API (demo, reference run). Never call a provider SDK elsewhere.
 
 ## Tests
