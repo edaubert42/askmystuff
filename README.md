@@ -227,7 +227,7 @@ flowchart LR
 
 Sonnet does the normal issues. An issue that changes what the evaluation measures, designs a prompt or touches security goes to Opus. After a third failed review the agents stop and hand over to me.
 
-An agent's pull request merges once CI is green and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
+An agent's pull request merges once CI is green, the evaluation too when it runs, and the reviewer says it is ready, unless it changes `.github/` ([ADR 0001](docs/adr/0001-auto-merge.md), [ADR 0002](docs/adr/0002-eval-gates-auto-merge.md)). CI runs ruff, pyright, the layout checks of [Layout](#layout), pytest against a real database, a secret scan, and checks on the size and the description of the pull request (at most 200 changed lines of code, 400 of tests and 150 words; no new `# fmt: skip`).
 
 Tests go through the public interface and touch real things: a real Postgres, real SQL, the real HTTP app. Mocks are for model calls and the network only.
 

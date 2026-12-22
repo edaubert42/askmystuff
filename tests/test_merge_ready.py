@@ -134,6 +134,22 @@ def test_a_queued_job_outside_the_required_checks_does_not_hold_the_merge(capsys
     assert gh.merged()
 
 
+@pytest.mark.parametrize(
+    ("status", "conclusion", "merges"),
+    [("COMPLETED", "FAILURE", False), ("IN_PROGRESS", None, False), ("COMPLETED", "SUCCESS", True)],
+)
+def test_an_evaluated_pr_waits_for_a_green_evaluation(
+    status: str, conclusion: str | None, merges: bool, capsys: Cap
+):
+    """Only a PR that can change the answers has an `eval` check; the others merge without it."""
+    evaluation = {"name": "eval", "status": status, "conclusion": conclusion}
+    rollup = [*_pr()["statusCheckRollup"], evaluation]
+    gh = FakeGh(_pr(statusCheckRollup=rollup), [_verdict("ready to merge")])
+    _, err = _run(gh, capsys)
+    assert gh.merged() is merges
+    assert merges or "eval" in err
+
+
 def test_no_open_pr_does_nothing(capsys: Cap):
     gh = FakeGh({}, [])
     assert _run(gh, capsys)[0] == ""
@@ -143,7 +159,7 @@ def test_no_open_pr_does_nothing(capsys: Cap):
 def test_workflow_runs_after_ci_and_review_and_starts_the_unblocked_issues():
     workflow = yaml.safe_load(WORKFLOW.read_text())
     runs = workflow[True]["workflow_run"]  # PyYAML reads the key `on` as True
-    assert {"CI", "Agent reviewer", "PR description"} <= set(runs["workflows"])
+    assert {"CI", "Agent reviewer", "PR description", "Eval"} <= set(runs["workflows"])
     script = WORKFLOW.read_text()
     assert "tools/merge_ready.py" in script and "tools/blockers.py unblocked" in script
     assert "persist-credentials: false" in script

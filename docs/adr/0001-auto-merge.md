@@ -1,6 +1,6 @@
 # 1. Agent PRs merge on their own
 
-Date: 2026-12-09. Status: accepted.
+Date: 2026-12-09. Status: accepted, completed by [ADR 0002](0002-eval-gates-auto-merge.md).
 
 ## Context
 

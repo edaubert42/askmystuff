@@ -1,6 +1,7 @@
 """Merge an agent PR on its own once CI and the reviewer agree (docs/adr/0001-auto-merge.md).
 
-An agent PR (`agent/*` branch) merges when every required check passed on its last commit,
+An agent PR (`agent/*` branch) merges when every required check passed on its last commit, and
+the evaluation too when the PR can change the answers (docs/adr/0002-eval-gates-auto-merge.md),
 the reviewer's latest verdict came after that commit and says `ready to merge`, and it changes
 nothing under `.github/`: a PR that touches the workflows waits for the owner.
 After the merge it closes the issues the PR names and prints them, one per line.
@@ -20,6 +21,7 @@ from typing import Any
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
 REQUIRED = {"checks", "size", "secrets", "description", "review"}
+WHEN_PRESENT = {"eval"}  # path-filtered: a PR that cannot change the answers has none
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 REVIEWER = "claude[bot]"  # REST login: a user named `claude` cannot pass for the app
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)", re.IGNORECASE)
@@ -44,7 +46,8 @@ def why_not(pr: dict[str, Any], comments: list[dict[str, Any]]) -> str | None:
         for c in pr["statusCheckRollup"]
     }
     # Only the required ones: a skipped or queued fixer job also shows on the PR.
-    waiting = sorted(n for n in REQUIRED if checks.get(n) not in PASSED)
+    needed = REQUIRED | (WHEN_PRESENT & checks.keys())
+    waiting = sorted(n for n in needed if checks.get(n) not in PASSED)
     if waiting:
         return f"checks not green yet: {', '.join(waiting)}"
     verdicts = [

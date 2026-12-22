@@ -22,7 +22,7 @@ permissions: {}
 
 concurrency:
   group: eval-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # a push during the ingestion would embed everything twice
 
 jobs:
   eval:
@@ -71,7 +71,8 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           DB: ${{ job.services.db.id }}
         run: |
-          uv run python -m askmystuff.fetch
+          # A dead link fails the ingestion below, unless it is the car's.
+          uv run python -m askmystuff.fetch || true
           uv run python -m askmystuff.db migrate
           mapfile -t slugs < <(sed 's/-[0-9]*$//' eval/ci_subset.txt | sort -u)
           uv run python -m askmystuff.ingest "${slugs[@]}"
