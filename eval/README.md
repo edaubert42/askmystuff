@@ -13,7 +13,7 @@ uv run python -m askmystuff.eval.run --subset ci --compare eval/results/baseline
 ```
 
 The comment gives, per mode, each metric, its baseline and the difference, with the noise warning under it.
-The command exits 1 when recall@5 or correct refusals dropped against the baseline, by any amount, and 0 otherwise.
+The command exits 1 when recall@5 or correct refusals dropped against the baseline, by any amount, or when a failed model call left a question without a measure (run it again), and 0 otherwise.
 On 15 questions one question is 7 points: a drop is a question lost, never rounding.
 
 ## The baseline

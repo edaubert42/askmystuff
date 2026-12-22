@@ -451,6 +451,23 @@ def test_the_baseline_is_a_results_file_of_the_ci_subset_written_without_compare
     assert table["correctness"] == ["-", "0.75", "-"]  # nothing to compare with yet
 
 
+def test_a_question_left_unmeasured_fails_the_check_even_when_the_others_did_not_drop(
+    database: str, model: FakeModel, judge: FakeJudge, files: dict[str, Path]
+) -> None:
+    """Issue #126: the first run on GitHub was green with 10 of its 15 `rag` questions in error."""
+    baseline = ci_baseline(files, model)
+    # phone-3, whose page is never retrieved: without it, recall@5 even looks better.
+    quota = llm.LLMError("Gemini API failed with HTTP 429")
+
+    model.reset(rag={2: quota})
+    assert ci(files, "pr", "--compare", baseline) == 1
+    assert "1 question not measured" in comment(files, "pr")
+    assert "No drop" not in comment(files, "pr")
+
+    model.reset(rag={2: quota})
+    assert ci(files, "next-baseline") == 1  # nor can it become the baseline
+
+
 def test_the_comment_holds_each_metric_its_baseline_the_difference_and_the_noise_warning(
     database: str,
     model: FakeModel,

@@ -13,7 +13,7 @@ from typing import Any
 
 from askmystuff.eval.judge import UNANSWERABLE
 
-__all__ = ["NOISE", "comment", "difference", "dropped", "summarize", "table"]
+__all__ = ["NOISE", "comment", "difference", "dropped", "summarize", "table", "unmeasured"]
 
 Row = dict[str, Any]
 Summary = dict[str, dict[str, float | None]]
@@ -107,10 +107,19 @@ def difference(new: Summary, old: Summary) -> str:
     return render(list(new), cell)
 
 
+def unmeasured(summary: Summary) -> int:
+    """How many questions a failed model call left without a measure, over the modes."""
+    return sum(int(metrics["errors"] or 0) for metrics in summary.values())
+
+
 def comment(new: Summary, old: Summary | None) -> str:
-    """A pull request's comment: what dropped, then per mode each metric, its baseline (`old`),
-    its value and the difference, then the noise warning. Without a baseline, those are `-`."""
-    if old is None:
+    """A pull request's comment: what failed or dropped, then per mode each metric, its baseline
+    (`old`), its value and the difference, then the noise warning. Without a baseline, `-`."""
+    if missing := unmeasured(new):
+        plural = "s" if missing > 1 else ""
+        verdict = f"**{missing} question{plural} not measured: a model call failed.** "
+        verdict += "The check fails, run it again."
+    elif old is None:
         verdict = "No baseline to compare with."
     elif worse := dropped(new, old):
         verdict = f"**Dropped: {', '.join(worse)}.** The check fails."

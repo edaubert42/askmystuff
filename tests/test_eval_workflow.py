@@ -25,7 +25,7 @@ def _run(tmp_path: Path, text: str, uv: str = "exit 0", **env: str) -> tuple[int
     """Run a step as GitHub does (`bash -e`) in `tmp_path`; its exit code and the tools' calls."""
     log, tools = tmp_path / "calls.log", tmp_path / "bin"
     tools.mkdir()
-    for name, body in {"uv": uv, "docker": "exit 0", "gh": "exit 0"}.items():
+    for name, body in {"uv": uv, "docker": "exit 0", "sleep": "exit 0", "gh": "exit 0"}.items():
         (tools / name).write_text(f'#!/bin/bash\necho "{name} $*" >> {log}\n{body}\n')
         (tools / name).chmod(0o755)
     path = {"PATH": f"{tools}:{os.environ['PATH']}"}
@@ -83,6 +83,7 @@ def test_the_ingestion_covers_the_subset_without_the_car_even_when_its_link_is_d
     dead_link = '[[ "$*" != *askmystuff.fetch* ]]'
     code, calls = _run(tmp_path, "askmystuff.ingest", uv=dead_link, DB="db")
     assert code == 0
+    assert calls[-1] == "sleep 65"  # the minute's 100 texts are spent: the questions need theirs
     (ingest,) = [c for c in calls if "askmystuff.ingest" in c]
     asked = {line.rsplit("-", 1)[0] for line in subset.split()}
     assert set(ingest.split("askmystuff.ingest ")[1].split()) == asked

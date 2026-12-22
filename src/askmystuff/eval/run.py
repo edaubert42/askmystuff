@@ -12,7 +12,8 @@ A manual too long for the model is a `context_overflow` row, any other failed mo
 interrupted run, except its `error` ones, and asks only the rest (it does not check that the
 questions, the manuals and the backend are the same). `--compare` prints each metric's difference
 with an earlier `.jsonl` and exits 1 when recall@5 or correct refusals dropped; `--comment` writes
-the comment CI posts on a pull request (`eval.report.comment`). The CI baseline: `eval/README.md`.
+the comment CI posts on a pull request (`eval.report.comment`) and exits 1 when a question has an
+`error` row: a rate over the questions left proves nothing. The CI baseline: `eval/README.md`.
 Needs the ingested database and the keys of both backends of `llm.complete()`, one answers and the
 other judges.
 """
@@ -160,13 +161,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     before = report.summarize(earlier) if earlier is not None else None
     if args.comment:
         args.comment.write_text(report.comment(summary, before), encoding="utf-8")
+    missing = report.unmeasured(summary) if args.comment else 0
+    if missing:
+        print(f"\nnot measured: {missing}, a model call failed", file=sys.stderr)
     if before is None:
-        return 0
+        return 1 if missing else 0
 
     print(f"\ndifference with {args.compare}\n\n" + report.difference(summary, before), end="")
     if worse := report.dropped(summary, before):
         print(f"\ndropped: {', '.join(worse)}", file=sys.stderr)
-    return 1 if worse else 0
+    return 1 if worse or missing else 0
 
 
 if __name__ == "__main__":
