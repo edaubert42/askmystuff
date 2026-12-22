@@ -8,7 +8,7 @@ Date: 2026-12-22. Status: accepted. Completes ADR 0001.
 
 ## Decision
 
-`tools/merge_ready.py` also waits for the `eval` check when the PR has one, and `agent-merge.yml` wakes up when it ends.
+`tools/merge_ready.py` also waits for a green `eval` check when the PR touches a path that starts the evaluation, and `agent-merge.yml` wakes up when it ends. The changed files decide, not the presence of the check: a queued evaluation has none yet.
 
 ## Consequences
 

@@ -16,12 +16,18 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from fnmatch import fnmatch
 from typing import Any
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
 REQUIRED = {"checks", "size", "secrets", "description", "review"}
-WHEN_PRESENT = {"eval"}  # path-filtered: a PR that cannot change the answers has none
+# The paths that start eval.yml: a PR that touches one can change the answers.
+EVALUATED = (
+    *(f"src/askmystuff/{stage}/**" for stage in ("ask", "eval", "ingest", "llm", "retrieval")),
+    *("src/askmystuff/db/migrations/**", "data/manuals.yaml", "eval/questions.jsonl"),
+    *("eval/ci_subset.txt", ".github/workflows/eval.yml"),
+)
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 REVIEWER = "claude[bot]"  # REST login: a user named `claude` cannot pass for the app
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)", re.IGNORECASE)
@@ -46,7 +52,9 @@ def why_not(pr: dict[str, Any], comments: list[dict[str, Any]]) -> str | None:
         for c in pr["statusCheckRollup"]
     }
     # Only the required ones: a skipped or queued fixer job also shows on the PR.
-    needed = REQUIRED | (WHEN_PRESENT & checks.keys())
+    # Told by the files, not by the check: a queued evaluation has no check until it starts.
+    evaluated = any(fnmatch(f["path"], path) for f in pr["files"] for path in EVALUATED)
+    needed = REQUIRED | {"eval"} if evaluated else REQUIRED
     waiting = sorted(n for n in needed if checks.get(n) not in PASSED)
     if waiting:
         return f"checks not green yet: {', '.join(waiting)}"
